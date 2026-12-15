@@ -1,15 +1,23 @@
-# Packaging only. Does not alter runtime or game resources.
+﻿# ETS2 Reverse Posture Assistant v1.62.4.2 release profile, mixed B1.
+function Get-ReviewTextHash([string]$Path) {
+    $utf=[Text.UTF8Encoding]::new($false,$true)
+    $normalized=$utf.GetString([IO.File]::ReadAllBytes($Path)).Replace([string][char]13+[char]10,[string][char]10)
+    $alg=[Security.Cryptography.SHA256]::Create()
+    try {return [BitConverter]::ToString($alg.ComputeHash($utf.GetBytes($normalized))).Replace('-','').ToLowerInvariant()}
+    finally {$alg.Dispose()}
+}
+
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 function Get-LicensePackageFiles {
     param([Parameter(Mandatory=$true)][string]$ProjectRoot)
     $manifest = Join-Path $ProjectRoot 'LICENSE_PACKAGE.json'
     $spec = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
     $fixed = @('LICENSE','THIRD_PARTY_NOTICES.md','licenses/LICENSE.scs-sdk.txt','licenses/LICENSE.scs-telemetry.txt','licenses/LICENSE.minhook.txt','licenses/LICENSE.historical-MIT.txt')
-    if ((Split-Path $ProjectRoot -Leaf) -eq 'ETS2_Reverse_Planner') { $fixed += 'licenses/LICENSE.ets2la-plugin.txt' }
+    $fixed += @('LICENSE_SCOPE.json','licenses/Source-Available-B1.txt','licenses/MIT-Project.txt')
     if (@($spec.files).Count -ne $fixed.Count) { throw 'Public license manifest differs from reviewed allowlist.' }
     foreach ($required in $fixed) { if ($required -cnotin @($spec.files)) { throw "License manifest omits required file: $required" } }
-    if ($spec.license_mode -ne 'historical-MIT-code') { throw 'Unapproved license mode.' }
-    $expectedVersions = @{ 'ETS2_Reverse_Posture_Assistant' = '1.62.3.3'; 'ATS_Reverse_Trajectory_Predictor' = '0.11.3'; 'ETS2_Reverse_Planner' = '0.1.0-beta' }
+    if ($spec.license_mode -cne 'mixed-B1' -or $spec.approval_state -cne 'release' -or $spec.terms_revision -cne 'B1') { throw 'Unapproved license mode.' }
+    $expectedVersions = @{ 'ETS2_Reverse_Posture_Assistant' = '1.62.4.2' }
     $expectedVersion = $expectedVersions[(Split-Path $ProjectRoot -Leaf)]
     if (-not $expectedVersion -or $spec.release_version -cne $expectedVersion) { throw 'Release licensing profile is not approved for this version.' }
     $modManifest = Get-Content -LiteralPath (Join-Path $ProjectRoot 'src/mod/manifest.sii') -Raw
@@ -23,13 +31,26 @@ function Get-LicensePackageFiles {
     try { $actual = [BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($text))).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose() }
     if ($actual -cne $spec.historical_mit_sha256_lf) { throw 'Historical MIT text integrity mismatch (LF canonical SHA-256).' }
-    if ($spec.proprietary_active -ne $false) { throw 'Future proprietary activation requires a reviewed release profile.' }
+    if ($spec.proprietary_active -isnot [bool] -or -not $spec.proprietary_active) { throw 'This release requires the approved mixed B1 profile.' }
     $paths = @($spec.files)
     if (@($paths | Select-Object -Unique).Count -ne $paths.Count) { throw 'Duplicate license manifest path.' }
     foreach ($relative in $paths) {
         if ($relative -notmatch '^[A-Za-z0-9_./-]+$' -or $relative -match '(^/|(^|/)\.\.(/|$))') { throw "Unsafe license path: $relative" }
         $p = Join-Path $ProjectRoot $relative
         if (-not (Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Item -LiteralPath $p).Length -eq 0) { throw "Missing or empty license file: $relative" }
+    }
+    foreach ($relative in $fixed) {
+        if ((Get-ReviewTextHash (Join-Path $ProjectRoot $relative)) -cne $spec.notice_sha256_lf.$relative) {
+            throw "B1 notice mismatch: $relative"
+        }
+    }
+    $scope=Get-Content -LiteralPath "$ProjectRoot/LICENSE_SCOPE.json" -Raw -Encoding utf8 | ConvertFrom-Json
+    if ($scope.release -cne $expectedVersion -or $scope.terms -cne 'B1' -or $scope.baseline_commit -cne 'b18b3fcb5022ec6830f98d11687149cbe9f5a023' -or @($scope.restricted_assets).Count) { throw 'Invalid B1 scope' }
+    $allowed=@('src/entity_runtime/native_entity_runtime.cpp','src/entity_runtime/build_profiles.hpp','packaging/Setup.ps1','packaging/Install-Update.cmd','packaging/Reinstall.cmd','packaging/Uninstall.cmd')
+    if (@($scope.restricted_candidates).Count -ne $allowed.Count) {throw 'B1 scope size mismatch'}
+    foreach ($relative in $allowed) {
+        $match=@($scope.restricted_candidates | Where-Object { $_.path -ceq $relative })
+        if ($match.Count -ne 1 -or (Get-ReviewTextHash (Join-Path $ProjectRoot $relative)) -cne $match[0].sha256_lf) { throw "B1 source mismatch: $relative" }
     }
     return $paths
 }

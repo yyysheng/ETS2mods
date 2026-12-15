@@ -1,63 +1,60 @@
-[h1]v1.62.2.1 — ETS2 1.62.2.1 compatibility / 欧卡 2 1.62.2.1 适配[/h1]
-[b]Please update both the Workshop content and the native runtime. / 请同时更新工坊资源与运行组件。[/b]
+[h1]倒车姿态助手 / Reverse Posture Assistant · v1.62.4.2[/h1]
+[b]仅限 ETS2 1.62.4.2 Steam Windows x64 · Exact build only[/b]
+[b]订阅只更新资源，首次安装和升级都要单独安装同版 DLL。[/b]
+[b]Steam updates the assets only. Install or update the matching DLL separately.[/b]
 
-[h1]English[/h1]
-Reverse Posture Assistant adds world-space reverse guidance: two blue tractor boundaries and two orange trailer boundaries over a fixed 5 m prediction path. The curves follow steering and articulation, using wheel contact, lift state and steerable axle angles. Prediction lines appear only in reverse gear and hide while paused.
-
-[b]What changed in v1.62.2.1[/b]
-[list]
-[*]Adds an exact native profile for the ETS2 1.62.2.1 Steam public executable and retains the exact 1.62.1.0 profile.
-[*]Adds verified RVAs and signatures for four native hooks and four active model-lifecycle helpers.
-[*]Keeps unknown or mismatched game builds fail-closed in telemetry-only mode.
-[*]Retains verified ETS2 1.62.1.0, 1.61.1.0, 1.61.1.1, 1.61.1.9 and 1.60.1.7 native profiles, plus the existing reverse prediction behavior.
-[*]The mod version v1.62.2.1 exactly matches the ETS2 1.62.2.1 build.
-[*]Keeps Reverse Planner separate; its compatibility is handled by its own release.
-[/list]
-
-[b]Installation / upgrade[/b]
-1. Exit ETS2 and let Steam download this item's latest content.
-2. Download v1.62.2.1 Runtime for Workshop, extract it and run Install-Runtime-Only.bat.
-[url=https://github.com/yyysheng/ETS2mods/releases/download/reverse-posture-assistant-v1.62.2.1/ETS2_Reverse_Posture_Assistant_v1.62.2.1_Runtime_for_Workshop.zip]Download Runtime for Workshop v1.62.2.1[/url]
-3. Enable this Workshop item in the Mod Manager. Disable older local copies of Reverse Posture Assistant, then restart the game.
-
-[b]A Workshop subscription alone cannot install the required DLL. Update the runtime DLL and Workshop content together.[/b]
-For standalone installation, use the Full package instead of subscribing; do not enable both copies:
-[url=https://github.com/yyysheng/ETS2mods/releases/tag/reverse-posture-assistant-v1.62.2.1]v1.62.2.1 downloads and release notes[/url]
-If Steam hides the link, search GitHub for yyysheng/ETS2mods and open Releases.
-
-Compatibility: ETS2 1.62.2.1, 1.62.1.0, 1.61.1.0, 1.61.1.1, 1.61.1.9 and 1.60.1.7, Windows x64. Other 1.60 builds use native rendering only when the verified hook layout matches; unmatched builds safely use telemetry-only mode. No camera, mirror, depth-buffer or rendered-image capture; no bundled dxgi.dll or d3d11.dll. No Reverse Assist Anchor accessory installation is required.
+[url=https://github.com/yyysheng/ETS2mods/releases/download/reverse-posture-assistant-v1.62.4.2/ETS2_Reverse_Posture_Assistant_v1.62.4.2_Runtime_for_Workshop.zip]下载工坊运行组件 / Download Runtime for Workshop v1.62.4.2[/url]
+[url=https://github.com/yyysheng/ETS2mods/releases/tag/reverse-posture-assistant-v1.62.4.2]校验值、独立安装包与更新说明 / SHA256SUMS, Full package and release notes[/url]
 
 [h1]中文[/h1]
-倒车姿态助手直接在游戏世界中显示两条蓝色车头边界与两条橙色挂车边界，固定预测倒车前方 5 米的扫掠范围。轨迹随方向盘、车头与挂车夹角变化，并考虑实际车轮接地、提升状态和可转向挂车轴。预测线仅在倒挡时显示，暂停时隐藏。
+挂倒挡时显示未来 5 米的轨迹。蓝线代表牵引车，橙线代表挂车。暂停时隐藏。无需挂件。轨迹无法判断是否会撞到障碍物。
 
-[b]v1.62.2.1 更新[/b]
-[list]
-[*]新增欧卡 2 1.62.2.1 Steam 正式版精确原生适配，并保留 1.62.1.0 配置。
-[*]新增四个原生 Hook 与四个活动模型生命周期辅助函数的精确 RVA 和签名校验。
-[*]未知或签名不匹配的游戏构建会安全降级为仅遥测模式，不安装部分原生 Hook。
-[*]保留 1.61.1.0、1.61.1.1、1.61.1.9 与 1.60.1.7 已验证配置及现有倒车预测功能。
-[*]本模组版本 v1.62.2.1 与欧卡 2 1.62.2.1 游戏构建完全一致。
-[*]Reverse Planner 是独立模组，其兼容性由对应版本单独维护。
-[/list]
+[b]安装与更新[/b]
+1. 备份存档，退出游戏，等待 Steam 下载本条目。下载上方 Runtime_for_Workshop，按 SHA256SUMS.txt 核对压缩包并完整解压。
+2. 运行 Install-Update.cmd，核对目标路径和备份清单，输入 Y 确认。旧 DLL 会先备份再覆盖。相同文件默认跳过，需要强制重装时运行 Reinstall.cmd。
+3. 在模组管理器中仅启用工坊版。若选择 GitHub 的 Full 独立包，只启用本地版，勿重复加载。
 
-[b]安装与升级[/b]
-1. 完全退出欧卡 2，等待 Steam 更新此工坊条目的资源。
-2. 下载 v1.62.2.1 Runtime for Workshop，解压后运行 Install-Runtime-Only.bat。
-[url=https://github.com/yyysheng/ETS2mods/releases/download/reverse-posture-assistant-v1.62.2.1/ETS2_Reverse_Posture_Assistant_v1.62.2.1_Runtime_for_Workshop.zip]下载 v1.62.2.1 工坊运行组件[/url]
-3. 在模组管理器中启用此条目，停用旧版本地倒车姿态助手，然后重新启动游戏。
+[b]手动安装与卸载[/b]
+脚本受限时，可将 runtime 里的 ETS2ReverseEntityRuntime.dll 复制到游戏目录的 bin/win_x64/plugins/，先将旧文件备份到游戏外。
+彻底卸载请先退出游戏，运行同版本运行组件中的 Uninstall.cmd，再退订。也可手动移走上述 DLL。仅退订或停用资源，DLL 仍可能加载。
 
-[b]工坊订阅无法自动安装 DLL；运行组件与工坊资源需要同时更新。[/b]
-独立安装请下载 Full 完整包，无需再订阅工坊；不要同时启用本地版与工坊版。
-[url=https://github.com/yyysheng/ETS2mods/releases/tag/reverse-posture-assistant-v1.62.2.1]v1.62.2.1 下载与更新说明[/url]
-如 Steam 隐藏链接，请前往 GitHub 搜索 yyysheng/ETS2mods 并打开 Releases。
+[b]安全与兼容性[/b]
+本模组由玩家独立制作，原生 DLL 未做数字签名。它在游戏进程中读取遥测，通过 MinHook 临时修改内存中两处函数入口，用于绘制轨迹及退出清理。游戏程序哈希或函数签名不符时停用轨迹。助手会写本地日志，不改写磁盘上的游戏主程序或存档。
+助手和安装器无需联网登录，不自动下载。请勿关闭安全软件、导入证书或提供账号密码。哈希只能核对文件是否一致。游戏更新后，请等待匹配版本。
 
-兼容构建：ETS2 1.62.2.1、1.62.1.0、1.61.1.0、1.61.1.1、1.61.1.9 与 1.60.1.7，Windows x64。其他 1.60 构建仅在已验证 Hook 布局匹配时启用原生绘制；不匹配构建会安全降级为仅遥测模式。不抓取摄像头、后视镜、深度或渲染图像，不附带 dxgi.dll 或 d3d11.dll。不需要安装 Reverse Assist Anchor 挂件。
+[b]使用与再发行[/b]
+© 2026 yyysheng（幽笙）。欢迎免费使用、审查源码、自用编译和修改、制作视频或直播，也欢迎分享官方链接。除法律或已有授权允许外，转载、镜像、转售或整合分发 B1 所列运行时及安装器新增原创部分、对应编译内容或其修改版，须先获书面许可。历史 MIT 授权、第三方权利和平台权限保留。自有工具和测试按 MIT 提供。游戏资源不在 B1 范围内。
 
-[h1]Other information / 其他信息[/h1]
-American Truck Simulator version / 美卡版本：
-https://steamcommunity.com/sharedfiles/filedetails/?id=3792042919
-Older game versions such as 1.59 are outside the current support scope.
-当前不支持 1.59 等更旧游戏版本。
-国内用户反馈也可通过抖音号：zhs_flute。
+[h1]English[/h1]
+In reverse, blue lines show the tractor path and orange lines show the trailer path for the next 5 m. They hide when paused. No accessory is required. The lines cannot detect obstacles.
 
-[url=https://github.com/yyysheng/ETS2mods/tree/main/mods/ETS2_Reverse_Posture_Assistant]Source code and documentation / 源码与说明[/url]
+[b]Install or update[/b]
+1. Back up your profiles, close ETS2 and let Steam download this item. Download Runtime_for_Workshop above, check the ZIP against SHA256SUMS.txt and extract it fully.
+2. Run Install-Update.cmd, review the paths and backups, then type Y. The installer backs up the old DLL before replacing it. Identical files are skipped. Use Reinstall.cmd to force replacement.
+3. Enable only this Workshop item in Mod Manager. If you choose the standalone Full package from GitHub, enable only the local copy.
+
+[b]Manual setup and removal[/b]
+If scripts are blocked, back up the old DLL outside the game and copy ETS2ReverseEntityRuntime.dll from runtime to bin/win_x64/plugins/ in the game folder.
+To remove the plugin, close ETS2, run Uninstall.cmd from the matching runtime package and unsubscribe. You can also move the DLL out manually. Unsubscribing alone leaves the DLL installed.
+
+[b]Security and compatibility[/b]
+This independent community mod runs an unsigned DLL inside ETS2. It reads telemetry and uses MinHook to change two in-memory function entry points for rendering and exit cleanup. A game hash or signature mismatch disables the lines. It writes local logs and leaves the EXE on disk and your saves unchanged.
+The plugin and installer need no login or automatic downloads. Keep your security software enabled. Never install certificates or provide credentials for this mod. Hashes verify file consistency only. After a game update, wait for a matching version.
+
+[b]Use and redistribution[/b]
+© 2026 yyysheng (幽笙). Free use, source inspection, private builds and modifications, videos and streams are welcome. Please share official links. Unless otherwise authorized by law or license, obtain written permission before redistributing, mirroring, selling or bundling the new runtime and installer portions identified in B1, including compiled or modified copies. Existing MIT grants, third-party rights and platform permissions remain intact. The author's tools and tests are MIT licensed. Game assets are outside B1.
+
+[h1]文件校验 / SHA-256[/h1]
+[b]Runtime_for_Workshop.zip[/b]
+37f3a1b7d619a491c80c761032feee5d1cbf80335805cb7fbad53e26229da6ec
+[b]ETS2ReverseEntityRuntime.dll[/b]
+e5adc2b013990b95e813f3e21f2ba7133e1e4a6aa8c502f9fba7dc07f2bc19b6
+[url=https://store.steampowered.com/news/app/227300/view/711167402164880997]SCS 安全提醒《三思而后 MOD》 / Think Before You MOD[/url]
+
+[h1]链接 / Links[/h1]
+[url=https://github.com/yyysheng/ETS2mods/tree/reverse-posture-assistant-v1.62.4.2/mods/ETS2_Reverse_Posture_Assistant]源码与安装说明 / Source and installation[/url] · [url=https://github.com/yyysheng/ETS2mods/blob/reverse-posture-assistant-v1.62.4.2/mods/ETS2_Reverse_Posture_Assistant/SECURITY.md]安全 / Security[/url] · [url=https://github.com/yyysheng/ETS2mods/blob/reverse-posture-assistant-v1.62.4.2/mods/ETS2_Reverse_Posture_Assistant/UNINSTALL.md]卸载与恢复 / Removal and recovery[/url]
+[url=https://github.com/yyysheng/ETS2mods/blob/reverse-posture-assistant-v1.62.4.2/mods/ETS2_Reverse_Posture_Assistant/LICENSE]许可范围 / License scope[/url] · [url=https://github.com/yyysheng/ETS2mods/blob/reverse-posture-assistant-v1.62.4.2/mods/ETS2_Reverse_Posture_Assistant/licenses/Source-Available-B1.txt]B1 双语条款 / B1 terms[/url] · [url=https://github.com/yyysheng/ETS2mods/issues]反馈与授权 / Issues and permissions[/url]
+如链接不可见，请在 GitHub 搜索 yyysheng/ETS2mods，打开 Releases。
+If links are hidden, search GitHub for yyysheng/ETS2mods and open Releases.
+[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3792042919]美卡版本 / American Truck Simulator[/url]
+国内用户也可通过抖音号 zhs_flute 反馈。

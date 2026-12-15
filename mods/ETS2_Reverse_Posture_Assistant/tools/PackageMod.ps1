@@ -5,9 +5,16 @@ $null = Get-LicensePackageFiles -ProjectRoot $licenseProjectRoot
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root = Split-Path -Parent $PSScriptRoot
-$version = 'v1.62.3.3'
+$version = 'v' + (Get-Content -LiteralPath "$root/LICENSE_PACKAGE.json" -Raw | ConvertFrom-Json).release_version
 $mod = Join-Path $root 'src/mod'
-# Reject stale converted test assets before they can shadow the base game.
+$expected = @('manifest.sii','mod_icon.jpg','description.txt','automat/7f/7fca5e15a5fe7bac.mat','automat/f5/f57370b76733c5aa.mat')
+foreach ($name in 'guide_color.dds','guide_color.tobj','guide_blue.dds','guide_blue.tobj','sweep_edge.pmd','sweep_edge.pmg','sweep_edge_blue.pmd','sweep_edge_blue.pmg') {
+    $expected += "model/reverse_assist/$name"
+}
+$actual = @(Get-ChildItem -LiteralPath $mod -Recurse -Force -File | ForEach-Object { $_.FullName.Substring($mod.Length + 1).Replace('\','/') })
+$diff = Compare-Object -ReferenceObject $expected -DifferenceObject $actual -CaseSensitive
+if ($diff) { throw "Unexpected/missing game assets: $($diff.InputObject -join ', ')" }
+
 if (Get-ChildItem -LiteralPath (Join-Path $mod 'model') -Recurse -File |
     Where-Object { $_.FullName -match '[\\/]symbol[\\/]' }) {
     throw 'Base-game symbol overrides are forbidden in the release package.'
@@ -28,7 +35,7 @@ try {
 Add-LicenseFilesToArchive -ProjectRoot $licenseProjectRoot -Archive $archive
 $zip = [IO.Compression.ZipFile]::OpenRead($archive)
 try {
-    foreach ($required in @('manifest.sii', 'model/reverse_assist/accessory_anchor.pmd',
+    foreach ($required in @('manifest.sii', 'model/reverse_assist/sweep_edge.pmg', 'model/reverse_assist/sweep_edge_blue.pmg',
             'model/reverse_assist/sweep_edge.pmd', 'model/reverse_assist/sweep_edge_blue.pmd')) {
         if (-not $zip.GetEntry($required)) { throw "Missing resource: $required" }
     }

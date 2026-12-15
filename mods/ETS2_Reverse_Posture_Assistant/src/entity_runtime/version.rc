@@ -1,0 +1,29 @@
+﻿#pragma code_page(65001)
+#include <winver.h>
+1 VERSIONINFO
+ FILEVERSION 1,62,4,2
+ PRODUCTVERSION 1,62,4,2
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0
+ FILEOS 0x40004L
+ FILETYPE 2
+ FILESUBTYPE 0
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "CompanyName", "yyysheng\0"
+   VALUE "FileDescription", "yyysheng · ETS2 Reverse Posture Assistant\0"
+   VALUE "FileVersion", "1.62.4.2\0"
+   VALUE "InternalName", "ETS2ReverseEntityRuntime\0"
+   VALUE "OriginalFilename", "ETS2ReverseEntityRuntime.dll\0"
+   VALUE "ProductName", "ETS2 Reverse Posture Assistant\0"
+   VALUE "ProductVersion", "1.62.4.2\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0409, 1200
+ END
+END

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.62.4.2 - 2026-12-16
+
+- Target only the ETS2 1.62.4.2 Steam Windows x64 executable (25ba9cb527ff).
+- Use MinHook 1.3.4 for vehicle rendering and exit cleanup. Check two hooks and four helpers before drawing.
+- Remove legacy GPS assets and the experimental accessory.
+- Add install, update, repair and removal scripts with backups and file hashes.
+- Publish the B1 scope for original runtime and installer additions. Preserve historical MIT grants and third-party notices.
+
+## 1.62.3.3
+
+- Support the ETS2 1.62.3.3 Steam build and release the prediction models before the quit command.
+
 ## 1.62.2.1 - 2026-11-11
 
 - Added an exact SHA-256-bound native profile for ETS2 1.62.2.1 Steam public.

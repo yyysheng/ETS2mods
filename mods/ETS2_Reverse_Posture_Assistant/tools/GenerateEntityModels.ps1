@@ -234,7 +234,7 @@ function Write-GuideTexture {
     [IO.File]::WriteAllBytes($ddsPath, $header + $pixels)
 
     $texturePath = '/model/reverse_assist/guide_color.dds'
-    $template = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '..\src\mod\material\ui\reverse_path\clear.tobj'))
+    $template = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '..\src\mod\model\reverse_assist\guide_color.tobj'))
     $prefix = $template[0..47]
     [BitConverter]::GetBytes([uint32]$texturePath.Length).CopyTo($prefix, 40)
     [IO.File]::WriteAllBytes((Join-Path $modelDir 'guide_color.tobj.bin'),
@@ -256,25 +256,8 @@ function Write-GuideTexture {
     [IO.File]::WriteAllBytes((Join-Path $modelDir 'guide_blue.tobj.bin'),
                             $bluePrefix + [Text.Encoding]::ASCII.GetBytes($blueTexturePath))
 
-    $maskPath = Join-Path $modelDir 'guide_mask.dds'
-    $maskPixels = [byte[]]::new(64)
-    for ($i = 0; $i -lt 16; $i++) {
-        $maskPixels[$i * 4] = 255
-        $maskPixels[$i * 4 + 1] = 0
-        $maskPixels[$i * 4 + 2] = 0
-        $maskPixels[$i * 4 + 3] = 0
-    }
-    [IO.File]::WriteAllBytes($maskPath, $header + $maskPixels)
-
-    $maskTexturePath = '/model/reverse_assist/guide_mask.dds'
-    $maskPrefix = $template[0..47]
-    [BitConverter]::GetBytes([uint32]$maskTexturePath.Length).CopyTo($maskPrefix, 40)
-    [IO.File]::WriteAllBytes((Join-Path $modelDir 'guide_mask.tobj.bin'),
-                            $maskPrefix + [Text.Encoding]::ASCII.GetBytes($maskTexturePath))
 }
 
-Write-FrameModel 'tractor_box' 7.0 2.55
-Write-FrameModel 'trailer_box' 10.2 2.55
 # One short collisionless bar is instanced between adjacent samples of the
 # calculated swept-area envelope. Two chains of these bars form the left and
 # right prediction boundaries without the overlapping rectangle crossbars.
@@ -283,9 +266,5 @@ Write-FrameModel 'trailer_box' 10.2 2.55
 # 0.90 m bar, which crossed neighbouring segments into a false kink/X.
 Write-FrameModel -Name 'sweep_edge' -Length 0.36 -Width 0.0 -SingleCenterLine $true
 Write-FrameModel -Name 'sweep_edge_blue' -Length 0.36 -Width 0.0 -SingleCenterLine $true -TextureName 'guide_blue' -DiffuseColor '0.050000 0.350000 1.000000'
-# Universal-accessory calibration build: use an ordinary always-visible model
-# until every original truck's toy slot and local origin have been verified.
-Write-FrameModel 'accessory_anchor' 10.2 2.55 0.0 0.0 0.0 $false
-# Game-owned model/symbol assets must remain supplied by the base game.
 Write-GuideTexture
 Write-Output $OutputRoot

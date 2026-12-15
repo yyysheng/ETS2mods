@@ -1,6 +1,5 @@
 #include <windows.h>
 #include <bcrypt.h>
-#include <intrin.h>
 
 #include <algorithm>
 #include <array>
@@ -28,60 +27,36 @@
 
 namespace
 {
-constexpr bool native_entity_backend_quarantined = false;
-constexpr bool single_entity_diagnostic = false;
-constexpr bool independent_world_entity_enabled = false;
-constexpr bool trace_all_model_loads = true;
-constexpr std::size_t maximum_traced_model_paths = 8192;
-// Hook isolation stage: observe the accessory resource load only.  All hooks
-// that detach nodes, replace transforms, or modify final draw records remain
-// disabled until this read-only stage has passed an in-game stability test.
-constexpr bool lifecycle_hooks_enabled = true;
-// Verified on the exact 1.62.3.3 executable. The command dispatcher
-// receives a pointer to the command string before beginning game teardown.
-constexpr std::uintptr_t command_dispatch_rva = 0x001e7c90;
-constexpr std::array<std::uint8_t, 16> command_dispatch_signature{
-    0x40, 0x53, 0x48, 0x81, 0xec, 0x40, 0x0c, 0x00,
-    0x00, 0x48, 0x8b, 0xd9, 0x83, 0xfa, 0xff, 0x0f};
 using CommandDispatch = bool(__fastcall *)(const char *const *, int);
 CommandDispatch original_command_dispatch = nullptr;
 std::atomic<bool> quit_requested{false};
 void release_prediction_models_before_quit();
 
+std::atomic<bool> native_ready{false};
+std::atomic<bool> frames_available{false};
+std::atomic<bool> render_fault{false};
+bool minhook_owned = false;
+std::atomic<unsigned> callbacks_active{0};
+
+// Track calls through the original functions as well as our own work.
+struct CallbackScope
+{
+    CallbackScope() { callbacks_active.fetch_add(1, std::memory_order_acq_rel); }
+    ~CallbackScope() { callbacks_active.fetch_sub(1, std::memory_order_acq_rel); }
+};
+
 bool __fastcall hooked_command_dispatch(const char *const *command, int mode)
 {
-    if (command && *command && std::strcmp(*command, "quit") == 0 &&
+    CallbackScope scope;
+    if (native_ready.load(std::memory_order_acquire) &&
+        command && *command && std::strcmp(*command, "quit") == 0 &&
         !quit_requested.exchange(true, std::memory_order_acq_rel))
         release_prediction_models_before_quit();
     return original_command_dispatch(command, mode);
 }
 
-constexpr bool model_load_hook_only = true;
-constexpr char accessory_model_path[] = "/model/reverse_assist/accessory_anchor.pmd";
-constexpr std::uintptr_t model_activate_rva = 0x015288d0;
-constexpr std::uintptr_t model_transfer_rva = 0x0032cfc0;
-constexpr std::uintptr_t model_parameter_init_rva = 0x0040cc30;
-constexpr std::uintptr_t vehicle_accessory_collect_rva = 0x00648640;
-constexpr std::uintptr_t vehicle_addon_finalize_rva = 0x00648e80;
-constexpr std::uintptr_t render_entry_populate_rva = 0x00311bb0;
-constexpr std::uintptr_t final_base_model_create_rva = 0x015174d0;
-constexpr std::uintptr_t final_base_model_create_return_rva = 0x00649230;
-constexpr std::uintptr_t final_model_create_rva = 0x01517420;
-constexpr std::uintptr_t final_model_create_return_rva = 0x00649fdc;
-constexpr std::uintptr_t final_accessory_insert_rva = 0x00537740;
-constexpr std::uintptr_t final_accessory_insert_return_rva = 0x0064a591;
-constexpr std::uintptr_t set_parent_rva = 0x013149c0;
-constexpr std::uintptr_t set_transform_rva = 0x01314a80;
-// 1.61 and 1.62 helper locations and signatures are stored with each exact executable
-// profile. The activation helper remains unused; render-only models are
-// submitted explicitly.
-// The map file grid is 4000 metres, but Prism's runtime fplacement_t uses
-// 512-metre floating-origin cells. The exact 1.60.1.7 transform helpers
-// reference 512.0f when combining the signed cell indices with local X/Z.
+// Prism runtime positions use 512-metre floating-origin cells.
 constexpr float sector_size = 512.0f;
-constexpr std::size_t maximum_entities = single_entity_diagnostic ? 1 : 64;
-constexpr ULONGLONG driving_scene_warmup_ms = 5000;
-constexpr ULONGLONG final_drawable_warmup_ms = 5000;
 
 #pragma pack(push, 1)
 struct PrismTransform
@@ -159,130 +134,32 @@ struct Telemetry
 
 using ModelLoad = std::uint64_t *(__fastcall *)(std::uint64_t *, const char **,
                                                 const std::uint64_t *, const std::uint64_t *, char);
-using ModelActivate = void(__fastcall *)(std::uint64_t *, std::uint64_t);
 using ModelTransfer = std::uint64_t *(__fastcall *)(std::uint64_t *, std::uint64_t *);
 using ModelParameterInit = void(__fastcall *)(std::uint64_t *);
-using ModelFinalize = void(__fastcall *)(std::uint64_t *);
-using VehicleAccessoryCollect = void(__fastcall *)(
-    std::uint64_t, std::uint64_t *, std::uint64_t, char, std::uint8_t);
-using VehicleAddonFinalize = void(__fastcall *)(
-    std::uint64_t, std::uint64_t *, std::uint64_t, std::uint64_t *,
-    std::uint64_t, std::uint64_t, std::uint64_t, char, char);
-using RenderEntryPopulate = void(__fastcall *)(std::uint64_t, std::uint64_t *);
-using FinalBaseModelCreate = std::uint64_t *(__fastcall *)(
-    std::uint64_t, std::uint64_t *, std::uint64_t, std::uint64_t);
-using FinalModelCreate = std::uint64_t *(__fastcall *)(
-    std::uint64_t, std::uint64_t *, const std::uint64_t *,
-    const std::uint64_t *, std::uint64_t, char);
-using FinalAccessoryInsert = std::uint64_t(__fastcall *)(std::uint64_t *,
-                                                         std::uint64_t *);
-using SetParent = void(__fastcall *)(std::uint64_t, std::uint64_t);
 using SetTransform = void(__fastcall *)(std::uint64_t, const PrismTransform *);
 using VehicleRenderDispatch = void(__fastcall *)(std::uint64_t,
                                                  std::uint64_t);
-using TrailerVisualUpdate = void(__fastcall *)(std::uint64_t);
-using TrailerRender = void(__fastcall *)(std::uint64_t, std::uint64_t *,
-                                         std::uint64_t, std::uint64_t);
 
 struct Engine
 {
     std::uint8_t *base = nullptr;
     ModelLoad model_load = nullptr;
-    ModelActivate model_activate = nullptr;
     ModelTransfer model_transfer = nullptr;
     ModelParameterInit model_parameter_init = nullptr;
-    VehicleAccessoryCollect vehicle_accessory_collect = nullptr;
-    VehicleAddonFinalize vehicle_addon_finalize = nullptr;
-    RenderEntryPopulate render_entry_populate = nullptr;
-    FinalBaseModelCreate final_base_model_create = nullptr;
-    FinalModelCreate final_model_create = nullptr;
-    FinalAccessoryInsert final_accessory_insert = nullptr;
-    SetParent set_parent = nullptr;
     SetTransform set_transform = nullptr;
     VehicleRenderDispatch vehicle_render_dispatch = nullptr;
-    TrailerVisualUpdate trailer_visual_update = nullptr;
-    TrailerRender trailer_render = nullptr;
-    bool enabled = false;
+    CommandDispatch command_dispatch = nullptr;
 };
 
-struct Entity
-{
-    std::uint64_t *model = nullptr;
-    reverse_assist::BodyKind kind = reverse_assist::BodyKind::tractor;
-    std::uint64_t parent = 0;
-};
-
+VehicleRenderDispatch original_vehicle_render_dispatch = nullptr;
 Telemetry telemetry;
 std::mutex telemetry_configuration_mutex;
 Engine engine;
-const reverse_assist::compatibility::BuildProfile *active_build_profile = nullptr;
-std::vector<Entity> entities;
-std::vector<Entity> trailer_entities;
 scs_log_t game_log = nullptr;
 std::filesystem::path log_path;
-std::filesystem::path model_trace_path;
-std::filesystem::path world_probe_path;
-bool faulted = false;
-volatile LONG native_creation_stage = 0;
-bool logged_load_ok = false;
-bool logged_transfer_ok = false;
-bool logged_parameter_init_ok = false;
-bool logged_activate_ok = false;
-bool logged_finalize_ok = false;
-bool logged_transform_ok = false;
-ModelLoad original_model_load = nullptr;
-ModelActivate original_model_activate = nullptr;
-VehicleAccessoryCollect original_vehicle_accessory_collect = nullptr;
-VehicleAddonFinalize original_vehicle_addon_finalize = nullptr;
-RenderEntryPopulate original_render_entry_populate = nullptr;
-FinalBaseModelCreate original_final_base_model_create = nullptr;
-FinalModelCreate original_final_model_create = nullptr;
-FinalAccessoryInsert original_final_accessory_insert = nullptr;
-SetParent original_set_parent = nullptr;
-SetTransform original_set_transform = nullptr;
-VehicleRenderDispatch original_vehicle_render_dispatch = nullptr;
-TrailerVisualUpdate original_trailer_visual_update = nullptr;
-TrailerRender original_trailer_render = nullptr;
-std::mutex accessory_models_mutex;
-std::mutex model_trace_mutex;
-std::vector<std::string> traced_model_paths;
-std::vector<std::uint64_t *> accessory_source_models;
-std::array<std::atomic<std::uint64_t>, 2> accessory_source_nodes{};
-std::array<std::atomic<bool>, 2> logged_render_targets{};
-std::vector<std::uint64_t *> pending_accessory_models;
-std::array<std::atomic<std::uint64_t>, 8> pending_accessory_nodes{};
-std::vector<std::uint64_t *> visible_accessory_models;
-std::array<std::atomic<std::uint64_t>, 8> visible_accessory_nodes{};
-PrismTransform accessory_target_transform{0.0f, -100.0f, 0.0f, 0, 0,
-                                           1.0f, 0.0f, 0.0f, 0.0f};
-ULONGLONG last_accessory_capture_tick = 0;
-bool logged_finalize_source_miss = false;
-std::atomic<bool> logged_final_accessory_insert{};
-std::atomic<std::uint32_t> final_model_create_diagnostics{};
-std::atomic<ULONGLONG> final_accessory_ready_tick{};
-std::atomic<ULONGLONG> driving_started_tick{};
-std::atomic<bool> logged_driving_scene_ready{};
-bool model_load_hook_installed = false;
 
-struct VehicleRenderProbeRecord
-{
-    std::uintptr_t caller_rva = 0;
-    std::uint64_t wrapper = 0;
-    std::uint64_t truck = 0;
-    std::uint64_t trailer = 0;
-    std::uint64_t truck_vtable = 0;
-    std::uintptr_t truck_render_rva = 0;
-    std::uint64_t trailer_vtable = 0;
-    std::uintptr_t trailer_render_rva = 0;
-    std::int32_t trailer_state = INT32_MIN;
-    std::uint64_t truck_target_f68 = 0;
-    std::uint64_t trailer_target_f68 = 0;
-    std::uint64_t render_flags = 0;
-};
-
-std::mutex vehicle_render_probe_mutex;
-std::vector<VehicleRenderProbeRecord> vehicle_render_probe_records;
-std::atomic<std::uint64_t> player_trailer_object{};
+std::mutex log_mutex;
+constexpr std::uintmax_t log_limit = 512 * 1024;
 constexpr std::size_t maximum_prediction_frames = 96;
 struct PredictionFrame
 {
@@ -302,1373 +179,125 @@ std::array<std::uint64_t *, maximum_prediction_frames>
     trailer_prediction_models{};
 std::mutex prediction_models_mutex;
 std::atomic<bool> independent_frame_render_disabled{};
-std::atomic<bool> logged_independent_frame_render{};
-std::atomic<bool> logged_independent_frame_models{};
-
-bool unsafe_call_set_transform(std::uint64_t *model, const PrismTransform *transform);
-bool unsafe_call_set_parent(std::uint64_t *model, std::uint64_t parent);
-std::uint64_t unsafe_read_parent(std::uint64_t *model);
+std::atomic<bool> first_draw_pending{true};
+std::atomic<bool> first_draw_complete{};
+bool fault_reported = false;
 bool unsafe_render_independent_prediction_frames(
     std::uint64_t render_context);
-
-struct DescriptorArraySnapshot
-{
-    std::uint64_t begin = 0;
-    std::size_t count = 0;
-};
-
-constexpr std::size_t model_fingerprint_qwords = 96;
-
-struct ModelFingerprint
-{
-    std::array<std::uint64_t, model_fingerprint_qwords> values{};
-    bool valid = false;
-};
-
-bool unsafe_read_descriptor_array(std::uint64_t *array,
-                                  DescriptorArraySnapshot *snapshot)
-{
-    if (!array || !snapshot) return false;
-    __try
-    {
-        snapshot->begin = array[1];
-        snapshot->count = static_cast<std::size_t>(array[2]);
-        if (snapshot->count > 4096 ||
-            (snapshot->count != 0 && snapshot->begin == 0))
-            return false;
-        return true;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        snapshot->begin = 0;
-        snapshot->count = 0;
-        return false;
-    }
-}
-
-bool unsafe_read_model_fingerprint(std::uint64_t *model,
-                                   ModelFingerprint *fingerprint)
-{
-    if (!model || !fingerprint) return false;
-    __try
-    {
-        for (std::size_t index = 0; index < fingerprint->values.size(); ++index)
-            fingerprint->values[index] = model[index];
-        fingerprint->valid = true;
-        return true;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        fingerprint->values.fill(0);
-        fingerprint->valid = false;
-        return false;
-    }
-}
-
-std::uint64_t *unsafe_read_descriptor_model(
-    const DescriptorArraySnapshot &snapshot, std::size_t index)
-{
-    if (index >= snapshot.count || !snapshot.begin) return nullptr;
-    __try
-    {
-        const auto descriptor = snapshot.begin + index * 0x30;
-        return *reinterpret_cast<std::uint64_t **>(descriptor + 0x10);
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        return nullptr;
-    }
-}
 
 void log_line(const std::string &text, scs_log_type_t type = SCS_LOG_TYPE_message)
 {
     if (game_log) game_log(type, text.c_str());
-    if (!log_path.empty())
-    {
-        std::ofstream stream(log_path, std::ios::app);
-        stream << text << '\n';
-    }
-}
-
-void trace_model_load(const char *path, std::uintptr_t return_address,
-                      std::uint64_t *model, char flags)
-{
-    if constexpr (!trace_all_model_loads) return;
-    if (!path || path[0] != '/' || model_trace_path.empty()) return;
-
-    std::lock_guard lock(model_trace_mutex);
-    if (traced_model_paths.size() >= maximum_traced_model_paths) return;
-    if (std::find(traced_model_paths.begin(), traced_model_paths.end(), path) !=
-        traced_model_paths.end())
-        return;
-
-    traced_model_paths.emplace_back(path);
-    std::ofstream stream(model_trace_path, std::ios::app);
-    stream << std::hex << std::setfill('0')
-           << "caller_rva=0x" << std::setw(8)
-           << (return_address -
-               reinterpret_cast<std::uintptr_t>(engine.base))
-           << " model=0x" << std::setw(16)
-           << reinterpret_cast<std::uintptr_t>(model)
-           << " flags=0x" << std::setw(2)
-           << static_cast<unsigned>(static_cast<unsigned char>(flags))
-           << " path=" << path << '\n';
-}
-
-bool unsafe_capture_vehicle_render_probe(
-    std::uint64_t wrapper, std::uint64_t render_context,
-    std::uintptr_t return_address, VehicleRenderProbeRecord *record)
-{
-    if (!wrapper || !render_context || !record || !engine.base) return false;
-    __try
-    {
-        const auto base = reinterpret_cast<std::uintptr_t>(engine.base);
-        record->caller_rva = return_address - base;
-        record->wrapper = wrapper;
-        record->truck =
-            *reinterpret_cast<const std::uint64_t *>(wrapper + 0x18);
-        record->trailer =
-            *reinterpret_cast<const std::uint64_t *>(wrapper + 0xc8);
-        record->render_flags =
-            *reinterpret_cast<const std::uint64_t *>(render_context + 0x18);
-
-        if (record->truck)
-        {
-            record->truck_vtable =
-                *reinterpret_cast<const std::uint64_t *>(record->truck);
-            const auto render =
-                *reinterpret_cast<const std::uint64_t *>(
-                    record->truck_vtable + 0x300);
-            record->truck_render_rva =
-                static_cast<std::uintptr_t>(render) - base;
-            record->trailer_state =
-                *reinterpret_cast<const std::int32_t *>(
-                    record->truck + 0x1450);
-            record->truck_target_f68 =
-                *reinterpret_cast<const std::uint64_t *>(
-                    record->truck + 0xf68);
-        }
-
-        if (record->trailer)
-        {
-            record->trailer_vtable =
-                *reinterpret_cast<const std::uint64_t *>(record->trailer);
-            const auto render =
-                *reinterpret_cast<const std::uint64_t *>(
-                    record->trailer_vtable + 0x300);
-            record->trailer_render_rva =
-                static_cast<std::uintptr_t>(render) - base;
-            record->trailer_target_f68 =
-                *reinterpret_cast<const std::uint64_t *>(
-                    record->trailer + 0xf68);
-        }
-        return true;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        return false;
-    }
-}
-
-void trace_vehicle_render_dispatch(
-    std::uint64_t wrapper, std::uint64_t render_context,
-    std::uintptr_t return_address)
-{
-    if (world_probe_path.empty()) return;
-
-    VehicleRenderProbeRecord record{};
-    if (!unsafe_capture_vehicle_render_probe(
-            wrapper, render_context, return_address, &record))
-        return;
-
-    std::lock_guard lock(vehicle_render_probe_mutex);
-    const auto duplicate = std::find_if(
-        vehicle_render_probe_records.begin(),
-        vehicle_render_probe_records.end(),
-        [&](const VehicleRenderProbeRecord &existing) {
-            return existing.caller_rva == record.caller_rva &&
-                   existing.wrapper == record.wrapper &&
-                   existing.truck == record.truck &&
-                   existing.trailer == record.trailer &&
-                   existing.truck_render_rva == record.truck_render_rva &&
-                   existing.trailer_render_rva == record.trailer_render_rva &&
-                   existing.trailer_state == record.trailer_state &&
-                   existing.truck_target_f68 == record.truck_target_f68 &&
-                   existing.trailer_target_f68 ==
-                       record.trailer_target_f68;
-        });
-    if (duplicate != vehicle_render_probe_records.end() ||
-        vehicle_render_probe_records.size() >= 256)
-        return;
-
-    vehicle_render_probe_records.push_back(record);
-    std::ofstream stream(world_probe_path, std::ios::app);
-    stream << std::hex << std::setfill('0')
-           << "caller_rva=0x" << std::setw(8) << record.caller_rva
-           << " wrapper=0x" << std::setw(16) << record.wrapper
-           << " truck=0x" << std::setw(16) << record.truck
-           << " truck_vtable=0x" << std::setw(16) << record.truck_vtable
-           << " truck_render_rva=0x" << std::setw(8)
-           << record.truck_render_rva
-           << " trailer=0x" << std::setw(16) << record.trailer
-           << " trailer_vtable=0x" << std::setw(16)
-           << record.trailer_vtable
-           << " trailer_render_rva=0x" << std::setw(8)
-           << record.trailer_render_rva
-           << " trailer_state=" << std::dec << record.trailer_state
-           << std::hex
-           << " truck_f68=0x" << std::setw(16)
-           << record.truck_target_f68
-           << " trailer_f68=0x" << std::setw(16)
-           << record.trailer_target_f68
-           << " flags=0x" << std::setw(16) << record.render_flags
-           << '\n';
-}
-
-void unsafe_capture_player_trailer(std::uint64_t wrapper)
-{
-    if (!wrapper) return;
-    __try
-    {
-        player_trailer_object.store(
-            *reinterpret_cast<const std::uint64_t *>(wrapper + 0xc8),
-            std::memory_order_release);
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        player_trailer_object.store(0, std::memory_order_release);
-    }
+    if (log_path.empty()) return;
+    std::lock_guard lock(log_mutex);
+    std::error_code error;
+    const auto size = std::filesystem::file_size(log_path, error);
+    const auto mode = !error && size + text.size() + 2 > log_limit
+        ? std::ios::trunc : std::ios::app;
+    std::ofstream stream(log_path, mode);
+    stream << text << '\n';
 }
 
 void __fastcall hooked_vehicle_render_dispatch(
     std::uint64_t wrapper, std::uint64_t render_context)
 {
-    const auto return_address =
-        reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    unsafe_capture_player_trailer(wrapper);
+    CallbackScope scope;
     original_vehicle_render_dispatch(wrapper, render_context);
-    if (!independent_frame_render_disabled.load(std::memory_order_acquire) &&
-        !unsafe_render_independent_prediction_frames(render_context))
-    {
-        independent_frame_render_disabled.store(true,
-                                                std::memory_order_release);
-        log_line(
-            "[reverse-entity] Independent prediction-frame rendering faulted; "
-            "disabled for this run.",
-            SCS_LOG_TYPE_error);
-    }
-    trace_vehicle_render_dispatch(wrapper, render_context, return_address);
-}
-
-// Preserve the game's marker visibility, animation and placement unchanged.
-// Keep this pass-through hook so the verified four-hook build profiles remain valid.
-void __fastcall hooked_trailer_visual_update(std::uint64_t trailer)
-{
-    original_trailer_visual_update(trailer);
-}
-bool unsafe_render_prediction_frames(std::uint64_t trailer,
-                                     std::uint64_t *render_context,
-                                     const PredictionFrameSet *frames)
-{
-    (void)trailer;
-    (void)render_context;
-    (void)frames;
-    return true;
-}
-
-void __fastcall hooked_trailer_render(std::uint64_t trailer,
-                                      std::uint64_t *render_context,
-                                      std::uint64_t render_pass,
-                                      std::uint64_t render_flags)
-{
-    original_trailer_render(trailer, render_context, render_pass,
-                            render_flags);
-}
-
-std::uint64_t *__fastcall hooked_model_load(std::uint64_t *output, const char **path,
-                                             const std::uint64_t *variant,
-                                             const std::uint64_t *look, char flags)
-{
-    const auto return_address = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    auto *result = original_model_load(output, path, variant, look, flags);
-    if (output && *output && path && *path)
-        trace_model_load(*path, return_address,
-                         reinterpret_cast<std::uint64_t *>(*output), flags);
-    if (output && *output && path && *path &&
-        std::strcmp(*path, accessory_model_path) == 0)
-    {
-        auto *model = reinterpret_cast<std::uint64_t *>(*output);
-        const auto now = GetTickCount64();
-        {
-            std::lock_guard lock(accessory_models_mutex);
-            // The same accessory is normally loaded twice (interior/exterior) in a
-            // tight batch. A later batch belongs to a rebuilt vehicle/menu scene;
-            // discard the previous scene's pointers before they become stale.
-            if (last_accessory_capture_tick != 0 &&
-                now - last_accessory_capture_tick > 250)
-            {
-                accessory_source_models.clear();
-                for (auto &source : accessory_source_nodes)
-                    source.store(0, std::memory_order_relaxed);
-                for (auto &logged : logged_render_targets)
-                    logged.store(false, std::memory_order_relaxed);
-                pending_accessory_models.clear();
-                for (auto &node : pending_accessory_nodes)
-                    node.store(0, std::memory_order_relaxed);
-                visible_accessory_models.clear();
-                for (auto &node : visible_accessory_nodes)
-                    node.store(0, std::memory_order_relaxed);
-                accessory_target_transform = {0.0f, -100.0f, 0.0f, 0, 0,
-                                               1.0f, 0.0f, 0.0f, 0.0f};
-                logged_finalize_source_miss = false;
-                logged_final_accessory_insert.store(false,
-                                                    std::memory_order_relaxed);
-                final_model_create_diagnostics.store(
-                    0, std::memory_order_relaxed);
-                final_accessory_ready_tick.store(0,
-                                                 std::memory_order_release);
-                logged_driving_scene_ready.store(false,
-                                                 std::memory_order_relaxed);
-                log_line("[reverse-entity] Accessory scene generation replaced.");
-            }
-            last_accessory_capture_tick = now;
-            if (std::find(accessory_source_models.begin(),
-                          accessory_source_models.end(), model) ==
-                accessory_source_models.end())
-            {
-                accessory_source_models.push_back(model);
-                const auto source_index = accessory_source_models.size() - 1;
-                const auto placement_node =
-                    reinterpret_cast<std::uint64_t>(model) + 0x10;
-                if (source_index < accessory_source_nodes.size())
-                    accessory_source_nodes[source_index].store(
-                        placement_node, std::memory_order_relaxed);
-                if (std::find(visible_accessory_models.begin(),
-                              visible_accessory_models.end(), model) ==
-                        visible_accessory_models.end() &&
-                    visible_accessory_models.size() <
-                        visible_accessory_nodes.size())
-                {
-                    visible_accessory_models.push_back(model);
-                    for (auto &node : visible_accessory_nodes)
-                    {
-                        if (node.load(std::memory_order_relaxed) == 0)
-                        {
-                            node.store(placement_node,
-                                       std::memory_order_relaxed);
-                            break;
-                        }
-                    }
-                }
-                ULONG_PTR stack_low = 0;
-                ULONG_PTR stack_high = 0;
-                GetCurrentThreadStackLimits(&stack_low, &stack_high);
-                const auto output_address = reinterpret_cast<std::uintptr_t>(output);
-                const bool output_is_stack =
-                    output_address >= stack_low && output_address < stack_high;
-                std::ostringstream message;
-                message << "[reverse-entity] Captured accessory source model "
-                        << model << "; loader output slot " << output
-                        << (output_is_stack ? " (stack)" : " (non-stack)")
-                        << "; caller RVA +0x" << std::hex
-                        << (return_address - reinterpret_cast<std::uintptr_t>(engine.base))
-                        << ".";
-                log_line(message.str());
-            }
-        }
-        // This object is a cache/source model. Never move it: the game clones
-        // the final drawable model later, and altering the source contaminates
-        // the clone's initial placement.
-    }
-    return result;
-}
-
-bool unsafe_copy_resource_path(std::uint64_t resource, char *output,
-                               std::size_t output_size)
-{
-    if (!resource || !output || output_size < 2) return false;
-    output[0] = '\0';
-    __try
-    {
-        // The resource's source descriptor is at +0x10 and its original PMD
-        // path is at +0x28. Read this before the model becomes a final vehicle
-        // instance because later binding can replace its active resource.
-        const auto descriptor =
-            *reinterpret_cast<std::uint64_t *>(resource + 0x10);
-        if (!descriptor) return false;
-        const auto *path =
-            *reinterpret_cast<const char **>(descriptor + 0x28);
-        if (!path) return false;
-
-        std::size_t index = 0;
-        for (; index + 1 < output_size; ++index)
-        {
-            const char value = path[index];
-            output[index] = value;
-            if (value == '\0') return index != 0;
-        }
-        output[output_size - 1] = '\0';
-        return false;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        output[0] = '\0';
-        return false;
-    }
-}
-
-bool is_reverse_assist_model_path(const char *path)
-{
-    constexpr char prefix[] = "/model/reverse_assist/accessory_anchor.pm";
-    return path && std::strncmp(path, prefix, sizeof(prefix) - 1) == 0;
-}
-
-std::uint64_t *__fastcall hooked_final_base_model_create(
-    std::uint64_t resource, std::uint64_t *output,
-    std::uint64_t variant_index, std::uint64_t look_index)
-{
-    const auto return_address =
-        reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    std::array<char, 512> path{};
-    const bool is_final_base_creation =
-        return_address ==
-        reinterpret_cast<std::uintptr_t>(engine.base) +
-            final_base_model_create_return_rva;
-    const bool path_available =
-        is_final_base_creation &&
-        unsafe_copy_resource_path(resource, path.data(), path.size());
-    const bool is_target =
-        path_available && is_reverse_assist_model_path(path.data());
-
-    auto *result = original_final_base_model_create(
-        resource, output, variant_index, look_index);
-    if (is_final_base_creation)
-    {
-        const auto diagnostic_index =
-            final_model_create_diagnostics.fetch_add(
-                1, std::memory_order_relaxed);
-        if (diagnostic_index < 64)
-        {
-            std::ostringstream message;
-            message << "[reverse-entity] Final base candidate "
-                    << diagnostic_index << ": path "
-                    << (path_available ? path.data() : "<unreadable>")
-                    << ", model "
-                    << reinterpret_cast<void *>(output ? *output : 0)
-                    << ".";
-            log_line(message.str());
-        }
-    }
-    if (!is_target || !output || !*output) return result;
-
-    auto *model = reinterpret_cast<std::uint64_t *>(*output);
-    bool newly_pending = false;
-    bool node_registered = false;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        if (std::find(pending_accessory_models.begin(),
-                      pending_accessory_models.end(), model) ==
-                pending_accessory_models.end() &&
-            std::find(visible_accessory_models.begin(),
-                      visible_accessory_models.end(), model) ==
-                visible_accessory_models.end())
-        {
-            pending_accessory_models.push_back(model);
-            newly_pending = true;
-            const auto placement_node =
-                reinterpret_cast<std::uint64_t>(model) + 0x10;
-            for (auto &node : pending_accessory_nodes)
-            {
-                if (node.load(std::memory_order_relaxed) == 0)
-                {
-                    node.store(placement_node, std::memory_order_relaxed);
-                    node_registered = true;
-                    break;
-                }
-            }
-        }
-    }
-    if (newly_pending)
-    {
-        std::ostringstream message;
-        message << "[reverse-entity] Identified final base accessory "
-                << model << " from resource " << path.data()
-                << (node_registered ? "." : "; pending registry full.");
-        log_line(message.str());
-    }
-    return result;
-}
-
-std::uint64_t *__fastcall hooked_final_model_create(
-    std::uint64_t resource, std::uint64_t *output,
-    const std::uint64_t *variant, const std::uint64_t *look,
-    std::uint64_t context, char flags)
-{
-    const auto return_address =
-        reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    std::array<char, 512> path{};
-    const bool is_final_vehicle_creation =
-        return_address ==
-            reinterpret_cast<std::uintptr_t>(engine.base) +
-                final_model_create_return_rva;
-    const bool path_available =
-        is_final_vehicle_creation &&
-        unsafe_copy_resource_path(resource, path.data(), path.size());
-    const bool is_target =
-        path_available &&
-        is_reverse_assist_model_path(path.data());
-
-    auto *result = original_final_model_create(
-        resource, output, variant, look, context, flags);
-    if (is_final_vehicle_creation)
-    {
-        const auto diagnostic_index =
-            final_model_create_diagnostics.fetch_add(
-                1, std::memory_order_relaxed);
-        if (diagnostic_index < 64)
-        {
-            std::ostringstream message;
-            message << "[reverse-entity] Final model candidate "
-                    << diagnostic_index << ": resource "
-                    << reinterpret_cast<void *>(resource) << ", path "
-                    << (path_available ? path.data() : "<unreadable>")
-                    << ", model "
-                    << reinterpret_cast<void *>(output ? *output : 0)
-                    << ".";
-            log_line(message.str());
-        }
-    }
-    if (!is_target || !output || !*output) return result;
-
-    auto *model = reinterpret_cast<std::uint64_t *>(*output);
-    bool newly_pending = false;
-    bool node_registered = false;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        if (std::find(pending_accessory_models.begin(),
-                      pending_accessory_models.end(), model) ==
-                pending_accessory_models.end() &&
-            std::find(visible_accessory_models.begin(),
-                      visible_accessory_models.end(), model) ==
-                visible_accessory_models.end())
-        {
-            pending_accessory_models.push_back(model);
-            newly_pending = true;
-            const auto placement_node =
-                reinterpret_cast<std::uint64_t>(model) + 0x10;
-            for (auto &node : pending_accessory_nodes)
-            {
-                if (node.load(std::memory_order_relaxed) == 0)
-                {
-                    node.store(placement_node, std::memory_order_relaxed);
-                    node_registered = true;
-                    break;
-                }
-            }
-        }
-    }
-    if (newly_pending)
-    {
-        std::ostringstream message;
-        message << "[reverse-entity] Identified final accessory creation "
-                << model << " from resource " << path.data()
-                << (node_registered ? "." : "; pending registry full.");
-        log_line(message.str());
-    }
-    return result;
-}
-
-std::uint64_t __fastcall hooked_final_accessory_insert(
-    std::uint64_t *array, std::uint64_t *entry)
-{
-    const auto return_address =
-        reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    const auto result = original_final_accessory_insert(array, entry);
-    if (return_address !=
-        reinterpret_cast<std::uintptr_t>(engine.base) +
-            final_accessory_insert_return_rva)
-        return result;
-
-    if (!logged_final_accessory_insert.exchange(true,
-                                                std::memory_order_relaxed))
-        log_line("[reverse-entity] Final vehicle accessory table observed.");
-
-    auto *model =
-        entry ? reinterpret_cast<std::uint64_t *>(entry[1]) : nullptr;
-
-    PrismTransform target{};
-    bool newly_captured = false;
-    bool node_registered = false;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        target = accessory_target_transform;
-        const auto pending =
-            std::find(pending_accessory_models.begin(),
-                      pending_accessory_models.end(), model);
-        if (pending != pending_accessory_models.end())
-        {
-            pending_accessory_models.erase(pending);
-            visible_accessory_models.push_back(model);
-            newly_captured = true;
-            const auto placement_node =
-                reinterpret_cast<std::uint64_t>(model) + 0x10;
-            for (auto &node : pending_accessory_nodes)
-                if (node.load(std::memory_order_relaxed) == placement_node)
-                    node.store(0, std::memory_order_relaxed);
-            for (auto &node : visible_accessory_nodes)
-            {
-                if (node.load(std::memory_order_relaxed) == 0)
-                {
-                    node.store(placement_node, std::memory_order_relaxed);
-                    node_registered = true;
-                    break;
-                }
-            }
-        }
-    }
-    if (!newly_captured) return result;
-
-    const auto previous_parent = unsafe_read_parent(model);
-    const bool parent_detached = unsafe_call_set_parent(model, 0);
-    const bool transform_applied = unsafe_call_set_transform(model, &target);
-
-    std::ostringstream message;
-    message << "[reverse-entity] Captured final vehicle-visible accessory "
-            << model << " from tracked creation; token 0x"
-            << std::hex << (entry ? entry[0] : 0)
-            << "; detached parent "
-            << reinterpret_cast<void *>(previous_parent)
-            << (parent_detached ? "" : " (detach failed)")
-            << (transform_applied ? "" : "; transform failed")
-            << (node_registered ? "." : "; node registry full.");
-    log_line(message.str(),
-             parent_detached && transform_applied ? SCS_LOG_TYPE_message
-                                                  : SCS_LOG_TYPE_warning);
-    return result;
-}
-
-void __fastcall hooked_vehicle_accessory_collect(
-    std::uint64_t vehicle, std::uint64_t *interior_descriptors,
-    std::uint64_t exterior_descriptors, char interior, std::uint8_t flags)
-{
-    original_vehicle_accessory_collect(
-        vehicle, interior_descriptors, exterior_descriptors, interior, flags);
-
-    std::array<std::uint64_t *, 2> sources{};
-    std::size_t source_count = 0;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        source_count = std::min(sources.size(), accessory_source_models.size());
-        std::copy_n(accessory_source_models.begin(), source_count, sources.begin());
-    }
-    if (source_count == 0) return;
-
-    DescriptorArraySnapshot interior_snapshot{};
-    DescriptorArraySnapshot exterior_snapshot{};
-    unsafe_read_descriptor_array(interior_descriptors, &interior_snapshot);
-    unsafe_read_descriptor_array(
-        reinterpret_cast<std::uint64_t *>(exterior_descriptors),
-        &exterior_snapshot);
-
-    struct ExactMatch
-    {
-        std::uint64_t *model = nullptr;
-        std::size_t index = 0;
-        const char *array_name = nullptr;
-    };
-    std::array<ExactMatch, 2> matches{};
-    std::size_t match_count = 0;
-    auto scan = [&](const DescriptorArraySnapshot &snapshot,
-                    const char *array_name) {
-        for (std::size_t index = 0;
-             index < snapshot.count && match_count < matches.size(); ++index)
-        {
-            auto *candidate = unsafe_read_descriptor_model(snapshot, index);
-            if (!candidate ||
-                std::find(sources.begin(), sources.begin() + source_count,
-                          candidate) == sources.begin() + source_count)
-                continue;
-            bool duplicate = false;
-            for (std::size_t match = 0; match < match_count; ++match)
-                duplicate = duplicate || matches[match].model == candidate;
-            if (!duplicate)
-                matches[match_count++] = {candidate, index, array_name};
-        }
-    };
-    scan(interior_snapshot, "interior");
-    scan(exterior_snapshot, "exterior");
-    if (match_count == 0) return;
-
-    PrismTransform target{};
-    std::array<ExactMatch, 2> newly_visible{};
-    std::size_t newly_visible_count = 0;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        target = accessory_target_transform;
-        for (std::size_t index = 0; index < match_count; ++index)
-        {
-            auto *model = matches[index].model;
-            if (std::find(visible_accessory_models.begin(),
-                          visible_accessory_models.end(), model) !=
-                visible_accessory_models.end())
-                continue;
-            if (visible_accessory_models.size() >= visible_accessory_nodes.size())
-                break;
-            visible_accessory_models.push_back(model);
-            const auto node_index = visible_accessory_models.size() - 1;
-            visible_accessory_nodes[node_index].store(
-                reinterpret_cast<std::uint64_t>(model) + 0x10,
-                std::memory_order_relaxed);
-            newly_visible[newly_visible_count++] = matches[index];
-        }
-    }
-
-    for (std::size_t index = 0; index < newly_visible_count; ++index)
-    {
-        auto *model = newly_visible[index].model;
-        const auto previous_parent = unsafe_read_parent(model);
-        unsafe_call_set_parent(model, 0);
-        unsafe_call_set_transform(model, &target);
-        std::ostringstream message;
-        message << "[reverse-entity] Captured exact accessory model " << model
-                << " from " << newly_visible[index].array_name
-                << " descriptor " << newly_visible[index].index
-                << "; detached from parent "
-                << reinterpret_cast<void *>(previous_parent) << ".";
-        log_line(message.str());
-    }
-}
-
-bool unsafe_override_render_entry(std::uint64_t render_entry,
-                                  const PrismTransform &transform)
-{
-    if (!render_entry) return false;
-    __try
-    {
-        // FUN_140311bb0 publishes the final model draw record. Its matrix is at
-        // +0x18 and its split floating-origin position is at +0x58. This is the
-        // first object in the accessory path that directly controls pixels.
-        auto *matrix = reinterpret_cast<float *>(render_entry + 0x18);
-        const float doubled_x = transform.qx + transform.qx;
-        const float doubled_y = transform.qy + transform.qy;
-        const float doubled_z = transform.qz + transform.qz;
-
-        matrix[0] =
-            1.0f - (transform.qz * doubled_z + transform.qy * doubled_y);
-        matrix[4] =
-            transform.qw * doubled_z + transform.qx * doubled_y;
-        matrix[1] =
-            transform.qx * doubled_y - transform.qw * doubled_z;
-        matrix[8] =
-            transform.qx * doubled_z - transform.qw * doubled_y;
-        matrix[9] =
-            transform.qw * doubled_x + transform.qy * doubled_z;
-        matrix[6] =
-            transform.qy * doubled_z - transform.qw * doubled_x;
-        matrix[5] =
-            1.0f - (transform.qz * doubled_z + transform.qx * doubled_x);
-        matrix[2] =
-            transform.qw * doubled_y + transform.qx * doubled_z;
-        matrix[10] =
-            1.0f - (transform.qy * doubled_y + transform.qx * doubled_x);
-        matrix[3] = 0.0f;
-        matrix[7] = 0.0f;
-        matrix[11] = 0.0f;
-        matrix[12] = 0.0f;
-        matrix[13] = 0.0f;
-        matrix[14] = 0.0f;
-        matrix[15] = 1.0f;
-
-        *reinterpret_cast<float *>(render_entry + 0x58) = transform.x;
-        *reinterpret_cast<float *>(render_entry + 0x5c) = transform.y;
-        *reinterpret_cast<float *>(render_entry + 0x60) = transform.z;
-        *reinterpret_cast<std::int16_t *>(render_entry + 0x64) =
-            transform.sector_x;
-        *reinterpret_cast<std::int16_t *>(render_entry + 0x66) =
-            transform.sector_z;
-        return true;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        return false;
-    }
-}
-
-void __fastcall hooked_render_entry_populate(std::uint64_t render_entry,
-                                             std::uint64_t *placement)
-{
-    original_render_entry_populate(render_entry, placement);
-
-    // FUN_140311bb0 receives the placement node as its second argument and
-    // copies that node's pose into the final 0x68-byte world/draw record.
-    // The previous diagnostic incorrectly read render_entry + 0x68, which is
-    // already outside that record. Match the actual placement argument instead.
-    const auto placement_node = reinterpret_cast<std::uint64_t>(placement);
-
-    std::size_t source_index = accessory_source_nodes.size();
-    for (std::size_t index = 0; index < accessory_source_nodes.size(); ++index)
-    {
-        if (placement_node != 0 &&
-            placement_node ==
-                accessory_source_nodes[index].load(std::memory_order_relaxed))
-        {
-            source_index = index;
-            break;
-        }
-    }
-    if (source_index == accessory_source_nodes.size()) return;
-
-    PrismTransform target{};
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        target = accessory_target_transform;
-    }
-    if (!unsafe_override_render_entry(render_entry, target)) return;
-
-    ULONGLONG no_ready_tick = 0;
-    final_accessory_ready_tick.compare_exchange_strong(
-        no_ready_tick, GetTickCount64(), std::memory_order_release,
-        std::memory_order_relaxed);
-
-    if (!logged_render_targets[source_index].exchange(
-            true, std::memory_order_relaxed))
-    {
-        std::ostringstream message;
-        message << "[reverse-entity] Captured final drawable accessory record "
-                << reinterpret_cast<void *>(render_entry)
-                << " for placement " << reinterpret_cast<void *>(placement_node)
-                << " (view " << source_index
-                << "); native world-record override active.";
-        log_line(message.str());
-    }
-}
-
-void __fastcall hooked_model_activate(std::uint64_t *model, std::uint64_t look)
-{
-    original_model_activate(model, look);
-    bool is_accessory = false;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        is_accessory =
-            std::find(visible_accessory_models.begin(),
-                      visible_accessory_models.end(), model) !=
-            visible_accessory_models.end();
-        if (is_accessory && !telemetry.driving)
-            accessory_target_transform = {0.0f, -100.0f, 0.0f, 0, 0,
-                                          1.0f, 0.0f, 0.0f, 0.0f};
-    }
-    if (!is_accessory) return;
-
-    // Newly built driving/menu/service scenes can appear while telemetry is
-    // paused and no frame-end callback is delivered. Hide the accessory as
-    // soon as the game finishes activating it; reverse mode will reposition
-    // it on the next driving frame.
-    PrismTransform hidden{};
-    hidden.y = -100.0f;
-    hidden.qw = 1.0f;
-    if (!unsafe_call_set_transform(model, &hidden))
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        std::erase(visible_accessory_models, model);
-        log_line("[reverse-entity] Rejected an invalid accessory instance during activation.",
-                 SCS_LOG_TYPE_warning);
-    }
-}
-
-void __fastcall hooked_vehicle_addon_finalize(
-    std::uint64_t vehicle, std::uint64_t *descriptor_array,
-    std::uint64_t parameter_map, std::uint64_t *auxiliary_array,
-    std::uint64_t interior_look, std::uint64_t exterior_look,
-    std::uint64_t resource_array, char interior, char exterior)
-{
-    std::array<std::uint64_t *, 2> sources{};
-    std::array<ModelFingerprint, 2> source_fingerprints{};
-    std::size_t source_count = 0;
-    ULONGLONG source_capture_tick = 0;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        source_count = std::min(sources.size(), accessory_source_models.size());
-        std::copy_n(accessory_source_models.begin(), source_count, sources.begin());
-        source_capture_tick = last_accessory_capture_tick;
-    }
-    for (std::size_t index = 0; index < source_count; ++index)
-        unsafe_read_model_fingerprint(sources[index], &source_fingerprints[index]);
-
-    DescriptorArraySnapshot before{};
-    std::array<std::size_t, 2> matching_indices{SIZE_MAX, SIZE_MAX};
-    std::size_t match_count = 0;
-    if (source_count != 0 &&
-        unsafe_read_descriptor_array(descriptor_array, &before))
-    {
-        for (std::size_t index = 0;
-             index < before.count && match_count < matching_indices.size();
-             ++index)
-        {
-            auto *candidate = unsafe_read_descriptor_model(before, index);
-            if (candidate &&
-                std::find(sources.begin(), sources.begin() + source_count,
-                          candidate) != sources.begin() + source_count)
-                matching_indices[match_count++] = index;
-        }
-    }
-
-    original_vehicle_addon_finalize(
-        vehicle, descriptor_array, parameter_map, auxiliary_array,
-        interior_look, exterior_look, resource_array, interior, exterior);
-
-    DescriptorArraySnapshot after{};
-    if (!unsafe_read_descriptor_array(descriptor_array, &after)) return;
-
-    // FUN_140648e80 receives an empty output array in the player-truck path.
-    // The source instances captured by FUN_140648640 are therefore not present
-    // by pointer or stable index. Match the final clones by rare, equal fields
-    // in their model_inst_u fingerprints instead. Interior/exterior clones of
-    // this PMD share resource pointers, while unrelated cabin accessories do
-    // not; fields shared by more than two output models are treated as generic
-    // engine state and ignored.
-    std::size_t best_score = 0;
-    std::size_t best_count = 0;
-    bool used_list_order_fallback = false;
-    if (match_count == 0 && source_count != 0 && after.count != 0 &&
-        after.count <= 256)
-    {
-        std::vector<ModelFingerprint> candidates(after.count);
-        std::vector<std::size_t> scores(after.count, 0);
-        for (std::size_t index = 0; index < after.count; ++index)
-            unsafe_read_model_fingerprint(
-                unsafe_read_descriptor_model(after, index), &candidates[index]);
-
-        for (std::size_t field = 1; field < model_fingerprint_qwords; ++field)
-        {
-            if (!source_fingerprints[0].valid) continue;
-            const auto value = source_fingerprints[0].values[field];
-            if (value <= 0x10000 || value == UINT64_MAX) continue;
-            if (source_count > 1 &&
-                (!source_fingerprints[1].valid ||
-                 source_fingerprints[1].values[field] != value))
-                continue;
-
-            std::size_t occurrences = 0;
-            for (const auto &candidate : candidates)
-                if (candidate.valid && candidate.values[field] == value)
-                    ++occurrences;
-            if (occurrences == 0 || occurrences > 2) continue;
-
-            for (std::size_t index = 0; index < candidates.size(); ++index)
-                if (candidates[index].valid &&
-                    candidates[index].values[field] == value)
-                    ++scores[index];
-        }
-
-        best_score =
-            scores.empty() ? 0 : *std::max_element(scores.begin(), scores.end());
-        if (best_score >= 2)
-        {
-            for (std::size_t index = 0; index < scores.size(); ++index)
-            {
-                if (scores[index] != best_score) continue;
-                ++best_count;
-                if (match_count < matching_indices.size())
-                    matching_indices[match_count++] = index;
-            }
-            if (best_count > matching_indices.size())
-                match_count = 0;
-        }
-    }
-
-    // On the verified player-truck build our universal accessory is the first
-    // descriptor emitted after its two source models are loaded. The initial
-    // pass has an empty input array, so no pointer/index relationship exists;
-    // use this validated list order only for the tight source-load/finalize
-    // transaction. This avoids waiting for an optional later rebuild pass.
-    if (match_count == 0 && source_count == 2 && after.count != 0 &&
-        source_capture_tick != 0 &&
-        GetTickCount64() - source_capture_tick < 3000)
-    {
-        matching_indices[0] = 0;
-        match_count = 1;
-        used_list_order_fallback = true;
-    }
-
-    bool should_log_diagnostic = false;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        const auto now = GetTickCount64();
-        should_log_diagnostic =
-            source_count != 0 && !logged_finalize_source_miss &&
-            last_accessory_capture_tick != 0 &&
-            now - last_accessory_capture_tick < 3000;
-        if (should_log_diagnostic) logged_finalize_source_miss = true;
-    }
-    if (should_log_diagnostic)
-    {
-        std::ostringstream message;
-        message << "[reverse-entity] Final accessory pass: input descriptors "
-                << before.count << ", output descriptors " << after.count
-                << ", best rare-field score " << best_score
-                << ", best candidates " << best_count
-                << (used_list_order_fallback
-                        ? ", using verified descriptor 0 fallback."
-                        : ".");
-        log_line(message.str(),
-                 match_count == 0 ? SCS_LOG_TYPE_warning
-                                  : SCS_LOG_TYPE_message);
-    }
-    if (match_count == 0) return;
-
-    std::array<std::uint64_t *, 2> captured{};
-    std::size_t captured_count = 0;
-    for (std::size_t match = 0; match < match_count; ++match)
-    {
-        auto *model =
-            unsafe_read_descriptor_model(after, matching_indices[match]);
-        if (model) captured[captured_count++] = model;
-    }
-    if (captured_count == 0) return;
-
-    PrismTransform target{};
-    std::array<std::uint64_t *, 2> newly_visible{};
-    std::size_t newly_visible_count = 0;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        target = accessory_target_transform;
-        for (std::size_t index = 0; index < captured_count; ++index)
-        {
-            auto *model = captured[index];
-            if (std::find(visible_accessory_models.begin(),
-                          visible_accessory_models.end(), model) !=
-                visible_accessory_models.end())
-                continue;
-            if (visible_accessory_models.size() >= visible_accessory_nodes.size())
-                break;
-            visible_accessory_models.push_back(model);
-            const auto node_index = visible_accessory_models.size() - 1;
-            visible_accessory_nodes[node_index].store(
-                reinterpret_cast<std::uint64_t>(model) + 0x10,
-                std::memory_order_relaxed);
-            newly_visible[newly_visible_count++] = model;
-        }
-    }
-
-    for (std::size_t index = 0; index < newly_visible_count; ++index)
-    {
-        auto *model = newly_visible[index];
-        const auto previous_parent = unsafe_read_parent(model);
-        unsafe_call_set_parent(model, 0);
-        unsafe_call_set_transform(model, &target);
-        std::ostringstream message;
-        message << "[reverse-entity] Captured final visible accessory model "
-                << model << " at descriptor index "
-                << matching_indices[index] << "; detached from angled parent "
-                << reinterpret_cast<void *>(previous_parent)
-                << " for world placement.";
-        log_line(message.str());
-    }
-}
-
-void __fastcall hooked_vehicle_addon_finalize_exact(
-    std::uint64_t vehicle, std::uint64_t *descriptor_array,
-    std::uint64_t parameter_map, std::uint64_t *auxiliary_array,
-    std::uint64_t interior_look, std::uint64_t exterior_look,
-    std::uint64_t resource_array, char interior, char exterior)
-{
-    original_vehicle_addon_finalize(
-        vehicle, descriptor_array, parameter_map, auxiliary_array,
-        interior_look, exterior_look, resource_array, interior, exterior);
-
-    PrismTransform target{};
-    std::vector<std::uint64_t *> finalized;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        target = accessory_target_transform;
-        finalized = pending_accessory_models;
-        pending_accessory_models.clear();
-        for (auto &node : pending_accessory_nodes)
-            node.store(0, std::memory_order_relaxed);
-
-        for (auto *model : finalized)
-        {
-            if (std::find(visible_accessory_models.begin(),
-                          visible_accessory_models.end(), model) !=
-                visible_accessory_models.end())
-                continue;
-            visible_accessory_models.push_back(model);
-            const auto placement_node =
-                reinterpret_cast<std::uint64_t>(model) + 0x10;
-            for (auto &node : visible_accessory_nodes)
-            {
-                if (node.load(std::memory_order_relaxed) == 0)
-                {
-                    node.store(placement_node, std::memory_order_relaxed);
-                    break;
-                }
-            }
-        }
-    }
-
-    for (auto *model : finalized)
-    {
-        const auto previous_parent = unsafe_read_parent(model);
-        const bool parent_detached = unsafe_call_set_parent(model, 0);
-        const bool transform_applied =
-            unsafe_call_set_transform(model, &target);
-        std::ostringstream message;
-        message << "[reverse-entity] Finalized exact base accessory "
-                << model << "; detached parent "
-                << reinterpret_cast<void *>(previous_parent)
-                << (parent_detached ? "" : " (detach failed)")
-                << (transform_applied ? "." : "; transform failed.");
-        log_line(message.str(),
-                 parent_detached && transform_applied
-                     ? SCS_LOG_TYPE_message
-                     : SCS_LOG_TYPE_warning);
-    }
-}
-
-bool is_visible_accessory_node(std::uint64_t placement_node)
-{
-    if (!placement_node) return false;
-    for (const auto &node : accessory_source_nodes)
-        if (placement_node == node.load(std::memory_order_relaxed))
-            return true;
-    for (const auto &node : pending_accessory_nodes)
-        if (placement_node == node.load(std::memory_order_relaxed))
-            return true;
-    for (const auto &node : visible_accessory_nodes)
-        if (placement_node == node.load(std::memory_order_relaxed))
-            return true;
-    return false;
-}
-
-void __fastcall hooked_set_parent(std::uint64_t placement_node,
-                                  std::uint64_t parent)
-{
-    const bool is_accessory = is_visible_accessory_node(placement_node);
-    original_set_parent(placement_node, is_accessory ? 0 : parent);
-}
-
-void __fastcall hooked_set_transform(std::uint64_t placement_node,
-                                     const PrismTransform *game_transform)
-{
-    PrismTransform replacement{};
-    const bool is_accessory = is_visible_accessory_node(placement_node);
-    if (!is_accessory)
-    {
-        original_set_transform(placement_node, game_transform);
+    // Forward driving should not lock the model pool or copy frame buffers.
+    if (!frames_available.load(std::memory_order_acquire) ||
+        !native_ready.load(std::memory_order_acquire) ||
+        independent_frame_render_disabled.load(std::memory_order_acquire) ||
+        render_fault.load(std::memory_order_acquire))
         return;
-    }
+    if (!unsafe_render_independent_prediction_frames(render_context))
     {
-        std::lock_guard lock(accessory_models_mutex);
-        replacement = accessory_target_transform;
+        render_fault.store(true, std::memory_order_release);
+        independent_frame_render_disabled.store(true, std::memory_order_release);
     }
-    original_set_transform(placement_node, &replacement);
 }
 
-bool install_model_load_hook()
+void report_hook_error(const char *operation, MH_STATUS status)
 {
-    if (!engine.model_load || !engine.vehicle_render_dispatch ||
-        !engine.trailer_visual_update || !engine.trailer_render)
-        return false;
-    if constexpr (!model_load_hook_only)
+    log_line(std::string("[reverse-entity] ") + operation + ": " +
+             MH_StatusToString(status), SCS_LOG_TYPE_error);
+}
+
+bool remove_native_hooks()
+{
+    native_ready.store(false, std::memory_order_release);
+    if (!minhook_owned) return true;
+    // This statically linked MinHook instance contains only this DLL's hooks.
+    // Disable both before releasing trampolines, including partial installs.
+    auto status = MH_DisableHook(MH_ALL_HOOKS);
+    if (status != MH_OK)
     {
-        if (!engine.final_base_model_create ||
-            !engine.vehicle_addon_finalize ||
-            !engine.render_entry_populate ||
-            !engine.set_parent || !engine.set_transform)
-            return false;
-    }
-    if (MH_Initialize() != MH_OK)
-    {
-        log_line("[reverse-entity] MinHook initialization failed.", SCS_LOG_TYPE_error);
-        return false;
-    }
-    bool hooks_created =
-        MH_CreateHook(engine.base + command_dispatch_rva,
-                      reinterpret_cast<LPVOID>(&hooked_command_dispatch),
-                      reinterpret_cast<LPVOID *>(&original_command_dispatch)) == MH_OK &&
-        MH_CreateHook(reinterpret_cast<LPVOID>(engine.model_load),
-                      reinterpret_cast<LPVOID>(&hooked_model_load),
-                      reinterpret_cast<LPVOID *>(&original_model_load)) == MH_OK &&
-        MH_CreateHook(
-            reinterpret_cast<LPVOID>(engine.vehicle_render_dispatch),
-            reinterpret_cast<LPVOID>(&hooked_vehicle_render_dispatch),
-            reinterpret_cast<LPVOID *>(
-                &original_vehicle_render_dispatch)) == MH_OK &&
-        MH_CreateHook(
-            reinterpret_cast<LPVOID>(engine.trailer_visual_update),
-            reinterpret_cast<LPVOID>(&hooked_trailer_visual_update),
-            reinterpret_cast<LPVOID *>(
-                &original_trailer_visual_update)) == MH_OK &&
-        MH_CreateHook(
-            reinterpret_cast<LPVOID>(engine.trailer_render),
-            reinterpret_cast<LPVOID>(&hooked_trailer_render),
-            reinterpret_cast<LPVOID *>(&original_trailer_render)) == MH_OK;
-    if constexpr (!model_load_hook_only)
-    {
-        hooks_created =
-            hooks_created &&
-            MH_CreateHook(
-                reinterpret_cast<LPVOID>(engine.final_base_model_create),
-                reinterpret_cast<LPVOID>(&hooked_final_base_model_create),
-                reinterpret_cast<LPVOID *>(
-                    &original_final_base_model_create)) == MH_OK &&
-            MH_CreateHook(
-                reinterpret_cast<LPVOID>(engine.vehicle_addon_finalize),
-                reinterpret_cast<LPVOID>(
-                    &hooked_vehicle_addon_finalize_exact),
-                reinterpret_cast<LPVOID *>(
-                    &original_vehicle_addon_finalize)) == MH_OK &&
-            MH_CreateHook(
-                reinterpret_cast<LPVOID>(engine.render_entry_populate),
-                reinterpret_cast<LPVOID>(&hooked_render_entry_populate),
-                reinterpret_cast<LPVOID *>(
-                    &original_render_entry_populate)) == MH_OK &&
-            MH_CreateHook(
-                reinterpret_cast<LPVOID>(engine.set_parent),
-                reinterpret_cast<LPVOID>(&hooked_set_parent),
-                reinterpret_cast<LPVOID *>(&original_set_parent)) == MH_OK &&
-            MH_CreateHook(
-                reinterpret_cast<LPVOID>(engine.set_transform),
-                reinterpret_cast<LPVOID>(&hooked_set_transform),
-                reinterpret_cast<LPVOID *>(&original_set_transform)) == MH_OK;
-    }
-    if (!hooks_created || MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
-    {
-        MH_DisableHook(MH_ALL_HOOKS);
-        MH_RemoveHook(engine.base + command_dispatch_rva);
-        MH_RemoveHook(reinterpret_cast<LPVOID>(engine.model_load));
-        MH_RemoveHook(
-            reinterpret_cast<LPVOID>(engine.vehicle_render_dispatch));
-        MH_RemoveHook(
-            reinterpret_cast<LPVOID>(engine.trailer_visual_update));
-        MH_RemoveHook(reinterpret_cast<LPVOID>(engine.trailer_render));
-        if constexpr (!model_load_hook_only)
+        report_hook_error("Disabling native hooks", status);
+        status = MH_DisableHook(MH_ALL_HOOKS);
+        if (status != MH_OK)
         {
-            MH_RemoveHook(reinterpret_cast<LPVOID>(engine.final_base_model_create));
-            MH_RemoveHook(reinterpret_cast<LPVOID>(engine.vehicle_addon_finalize));
-            MH_RemoveHook(reinterpret_cast<LPVOID>(engine.render_entry_populate));
-            MH_RemoveHook(reinterpret_cast<LPVOID>(engine.set_parent));
-            MH_RemoveHook(reinterpret_cast<LPVOID>(engine.set_transform));
+            report_hook_error("Disabling native hooks (retry)", status);
+            return false;
         }
-        MH_Uninitialize();
-        original_model_load = nullptr;
-        original_vehicle_render_dispatch = nullptr;
-        original_trailer_visual_update = nullptr;
-        original_trailer_render = nullptr;
-        original_final_base_model_create = nullptr;
-        original_vehicle_addon_finalize = nullptr;
-        original_set_parent = nullptr;
-        original_set_transform = nullptr;
-        log_line("[reverse-entity] Hook installation failed; native backend disabled and telemetry-only mode retained.",
-                 SCS_LOG_TYPE_error);
+    }
+    // A shutdown callback can be nested inside the original quit handler.
+    // Never wait for that same handler or free a trampoline while in use.
+    if (callbacks_active.load(std::memory_order_acquire) != 0)
+    {
+        log_line("[reverse-entity] Hooks disabled. Retaining active callback storage until process exit.",
+                 SCS_LOG_TYPE_warning);
         return false;
     }
-    model_load_hook_installed = true;
-    if constexpr (model_load_hook_only)
-        log_line("[reverse-entity] Installed four rendering hooks and verified quit command hook.");
-    else
-        log_line("[reverse-entity] Final vehicle accessory instance hooks installed.");
+    status = MH_Uninitialize();
+    if (status != MH_OK)
+    {
+        report_hook_error("MinHook cleanup", status);
+        return false;
+    }
+    minhook_owned = false;
+    original_command_dispatch = nullptr;
+    original_vehicle_render_dispatch = nullptr;
     return true;
 }
 
-void remove_model_load_hook()
+bool install_native_hooks()
 {
-    if (!model_load_hook_installed) return;
-    MH_DisableHook(MH_ALL_HOOKS);
-    MH_RemoveHook(engine.base + command_dispatch_rva);
-    MH_RemoveHook(reinterpret_cast<LPVOID>(engine.model_load));
-    MH_RemoveHook(reinterpret_cast<LPVOID>(engine.vehicle_render_dispatch));
-    MH_RemoveHook(reinterpret_cast<LPVOID>(engine.trailer_visual_update));
-    MH_RemoveHook(reinterpret_cast<LPVOID>(engine.trailer_render));
-    if constexpr (!model_load_hook_only)
+    const auto status = MH_Initialize();
+    if (status != MH_OK)
     {
-        MH_RemoveHook(reinterpret_cast<LPVOID>(engine.final_base_model_create));
-        MH_RemoveHook(reinterpret_cast<LPVOID>(engine.vehicle_addon_finalize));
-        MH_RemoveHook(reinterpret_cast<LPVOID>(engine.render_entry_populate));
-        MH_RemoveHook(reinterpret_cast<LPVOID>(engine.set_parent));
-        MH_RemoveHook(reinterpret_cast<LPVOID>(engine.set_transform));
+        report_hook_error("MinHook initialization", status);
+        return false;
     }
-    MH_Uninitialize();
-    model_load_hook_installed = false;
-    original_model_load = nullptr;
-    original_vehicle_render_dispatch = nullptr;
-    original_trailer_visual_update = nullptr;
-    original_trailer_render = nullptr;
-    original_model_activate = nullptr;
-    original_vehicle_accessory_collect = nullptr;
-    original_vehicle_addon_finalize = nullptr;
-    original_render_entry_populate = nullptr;
-    original_final_base_model_create = nullptr;
-    original_final_model_create = nullptr;
-    original_final_accessory_insert = nullptr;
-    original_set_parent = nullptr;
-    original_set_transform = nullptr;
-    std::lock_guard lock(accessory_models_mutex);
-    accessory_source_models.clear();
-    for (auto &source : accessory_source_nodes)
-        source.store(0, std::memory_order_relaxed);
-    for (auto &logged : logged_render_targets)
-        logged.store(false, std::memory_order_relaxed);
-    pending_accessory_models.clear();
-    for (auto &node : pending_accessory_nodes)
-        node.store(0, std::memory_order_relaxed);
-    visible_accessory_models.clear();
-    for (auto &node : visible_accessory_nodes)
-        node.store(0, std::memory_order_relaxed);
-    accessory_target_transform = {0.0f, -100.0f, 0.0f, 0, 0,
-                                  1.0f, 0.0f, 0.0f, 0.0f};
-    last_accessory_capture_tick = 0;
-    logged_finalize_source_miss = false;
-    logged_final_accessory_insert.store(false, std::memory_order_relaxed);
-    final_model_create_diagnostics.store(0, std::memory_order_relaxed);
-    final_accessory_ready_tick.store(0, std::memory_order_relaxed);
-    driving_started_tick.store(0, std::memory_order_relaxed);
-    logged_driving_scene_ready.store(false, std::memory_order_relaxed);
-    player_trailer_object.store(0, std::memory_order_relaxed);
+    minhook_owned = true;
+    const auto create = [](auto target, auto callback, auto &original, const char *name) {
+        LPVOID trampoline = nullptr;
+        const auto result = MH_CreateHook(reinterpret_cast<LPVOID>(target),
+            reinterpret_cast<LPVOID>(callback), &trampoline);
+        if (result != MH_OK)
+        {
+            report_hook_error(name, result);
+            return false;
+        }
+        original = reinterpret_cast<decltype(target)>(trampoline);
+        return true;
+    };
+    if (!create(engine.command_dispatch, &hooked_command_dispatch,
+                original_command_dispatch, "command_dispatch") ||
+        !create(engine.vehicle_render_dispatch, &hooked_vehicle_render_dispatch,
+                original_vehicle_render_dispatch, "vehicle_render_dispatch"))
     {
-        std::lock_guard frame_lock(prediction_frames_mutex);
-        prediction_frames = {};
+        remove_native_hooks();
+        return false;
     }
-    independent_frame_render_disabled.store(false,
-                                            std::memory_order_relaxed);
-    logged_independent_frame_render.store(false,
-                                          std::memory_order_relaxed);
-    logged_independent_frame_models.store(false,
-                                          std::memory_order_relaxed);
+    const auto enabled = MH_EnableHook(MH_ALL_HOOKS);
+    if (enabled != MH_OK)
     {
-        std::lock_guard probe_lock(vehicle_render_probe_mutex);
-        vehicle_render_probe_records.clear();
+        report_hook_error("Enabling native hooks", enabled);
+        remove_native_hooks();
+        return false;
     }
-}
-
-bool validate_process_heap(const char *stage)
-{
-    if (HeapValidate(GetProcessHeap(), 0, nullptr)) return true;
-    faulted = true;
-    engine.enabled = false;
-    log_line(std::string("[reverse-entity] Heap validation failed after ") + stage +
-                 "; backend disabled.",
-             SCS_LOG_TYPE_error);
-    return false;
-}
-
-void log_diagnostic_once(bool &logged, const char *message)
-{
-    if (logged) return;
-    log_line(message);
-    logged = true;
-}
-
-void log_first_transform(const PrismTransform *transform)
-{
-    if (logged_transform_ok) return;
-    std::ostringstream message;
-    message << "[reverse-entity] Single-entity diagnostic: first transform ok at local ("
-            << transform->x << ", " << transform->y << ", " << transform->z
-            << "), sector (" << transform->sector_x << ", "
-            << transform->sector_z << ").";
-    log_line(message.str());
-    logged_transform_ok = true;
+    native_ready.store(true, std::memory_order_release);
+    log_line("[reverse-entity] MinHook 1.3.4 active: vehicle rendering and quit cleanup.");
+    return true;
 }
 
 std::string sha256_file(const std::filesystem::path &path)
@@ -1711,7 +340,7 @@ std::string sha256_file(const std::filesystem::path &path)
                                          static_cast<ULONG>(digest.size()), 0);
     BCryptDestroyHash(hash);
     BCryptCloseAlgorithmProvider(algorithm, 0);
-    if (status != 0) return {};
+    if (stream.bad() || status != 0) return {};
 
     std::ostringstream output;
     output << std::uppercase << std::hex << std::setfill('0');
@@ -1748,21 +377,8 @@ std::size_t executable_image_size(const std::uint8_t *base)
     }
 }
 
-bool initialize_engine()
+bool initialize_engine(const std::filesystem::path &executable)
 {
-    const auto executable = executable_path();
-    log_path = executable.parent_path().parent_path().parent_path() /
-               "ETS2ReverseEntityRuntime.log";
-    model_trace_path = executable.parent_path().parent_path().parent_path() /
-                       "ETS2ReverseEntityModelTrace.log";
-    world_probe_path = executable.parent_path().parent_path().parent_path() /
-                       "ETS2ReverseWorldDispatchProbe.log";
-    if (native_entity_backend_quarantined)
-    {
-        log_line("[reverse-entity] Native entity backend quarantined after heap-corruption detection.",
-                 SCS_LOG_TYPE_warning);
-        return false;
-    }
 
     const auto digest = sha256_file(executable);
     engine.base = reinterpret_cast<std::uint8_t *>(GetModuleHandleW(nullptr));
@@ -1780,11 +396,11 @@ bool initialize_engine()
         return rva <= image_size && size <= image_size - rva &&
                std::memcmp(engine.base + rva, bytes, size) == 0;
     };
-    bool exact_hash_match = false;
     const auto &hooks = reverse_assist::compatibility::current_build.enabled_hooks;
     std::size_t failed_hook = hooks.size();
-    active_build_profile = reverse_assist::compatibility::select_build_profile(
-        digest, signature_reader, &exact_hash_match, &failed_hook);
+
+    const auto *active_build_profile = reverse_assist::compatibility::select_build_profile(
+        digest, signature_reader, nullptr, &failed_hook);
     if (!active_build_profile)
     {
         std::ostringstream message;
@@ -1797,18 +413,9 @@ bool initialize_engine()
         log_line(message.str(), SCS_LOG_TYPE_warning);
         return false;
     }
-    if (!signature_reader(command_dispatch_rva, command_dispatch_signature.data(),
-                          command_dispatch_signature.size()))
-    {
-        log_line("[reverse-entity] Quit command signature mismatch; native hooks skipped.",
-                 SCS_LOG_TYPE_warning);
-        return false;
-    }
-    const bool has_profile_engine_helpers =
-        active_build_profile->engine_helpers[0].rva != 0;
+
     std::size_t failed_helper = 0;
-    if (has_profile_engine_helpers &&
-        !reverse_assist::compatibility::engine_helper_signatures_match(
+    if (!reverse_assist::compatibility::engine_helper_signatures_match(
             *active_build_profile, signature_reader, &failed_helper))
     {
         const auto &helper = active_build_profile->engine_helpers[failed_helper];
@@ -1822,94 +429,22 @@ bool initialize_engine()
         return false;
     }
 
-    std::ostringstream compatibility;
-    compatibility << "[reverse-entity] BuildProfile selected: id="
-                  << active_build_profile->id << " game="
-                  << active_build_profile->game_version << " match="
-                  << (exact_hash_match ? "sha256" : "enabled-hook-signatures")
-                  << " sha256=" << digest << " enabled-hooks="
-                  << active_build_profile->enabled_hooks.size();
-    log_line(compatibility.str());
-    for (const auto &hook : active_build_profile->enabled_hooks)
-    {
-        std::ostringstream verified;
-        verified << "[reverse-entity] Enabled hook verified: " << hook.name
-                 << " rva=0x" << std::hex << hook.rva
-                 << " signature-bytes=" << std::dec << hook.signature.size();
-        log_line(verified.str());
-    }
-
-    if constexpr (trace_all_model_loads)
-    {
-        std::ofstream trace(model_trace_path, std::ios::trunc);
-        trace << active_build_profile->game_version << " native model-load trace\n";
-    }
-    {
-        std::ofstream trace(world_probe_path, std::ios::trunc);
-        trace << active_build_profile->game_version
-              << " read-only vehicle world-dispatch probe\n";
-    }
-
-    using reverse_assist::compatibility::HookId;
-    const auto hook_rva = [](HookId id) {
-        const auto *hook = reverse_assist::compatibility::find_hook(
-            *active_build_profile, id);
-        return hook ? hook->rva : std::uintptr_t{};
-    };
-
-    engine.model_load = reinterpret_cast<ModelLoad>(
-        engine.base + hook_rva(HookId::model_load));
-    engine.model_activate = has_profile_engine_helpers
-        ? nullptr
-        : reinterpret_cast<ModelActivate>(engine.base + model_activate_rva);
-    const auto engine_helper_rva = [&](reverse_assist::compatibility::EngineHelperId id,
-                                      std::uintptr_t legacy_rva) {
-        if (!has_profile_engine_helpers) return legacy_rva;
-        const auto *helper = reverse_assist::compatibility::find_engine_helper(
-            *active_build_profile, id);
-        return helper ? helper->rva : std::uintptr_t{};
-    };
-    using reverse_assist::compatibility::EngineHelperId;
-    engine.model_transfer = reinterpret_cast<ModelTransfer>(
-        engine.base + engine_helper_rva(EngineHelperId::model_transfer,
-                                        model_transfer_rva));
-    engine.model_parameter_init = reinterpret_cast<ModelParameterInit>(
-        engine.base + engine_helper_rva(EngineHelperId::model_parameter_init,
-                                        model_parameter_init_rva));
-    engine.vehicle_accessory_collect =
-        reinterpret_cast<VehicleAccessoryCollect>(
-            engine.base + vehicle_accessory_collect_rva);
-    engine.vehicle_addon_finalize = reinterpret_cast<VehicleAddonFinalize>(
-        engine.base + vehicle_addon_finalize_rva);
-    engine.render_entry_populate = reinterpret_cast<RenderEntryPopulate>(
-        engine.base + render_entry_populate_rva);
-    engine.final_base_model_create = reinterpret_cast<FinalBaseModelCreate>(
-        engine.base + final_base_model_create_rva);
-    engine.final_model_create = reinterpret_cast<FinalModelCreate>(
-        engine.base + final_model_create_rva);
-    engine.final_accessory_insert = reinterpret_cast<FinalAccessoryInsert>(
-        engine.base + final_accessory_insert_rva);
-    engine.set_parent = reinterpret_cast<SetParent>(
-        engine.base + engine_helper_rva(EngineHelperId::set_parent,
-                                        set_parent_rva));
-    engine.set_transform = reinterpret_cast<SetTransform>(
-        engine.base + engine_helper_rva(EngineHelperId::set_transform,
-                                        set_transform_rva));
-    engine.vehicle_render_dispatch =
-        reinterpret_cast<VehicleRenderDispatch>(
-            engine.base + hook_rva(HookId::vehicle_render_dispatch));
-    engine.trailer_visual_update =
-        reinterpret_cast<TrailerVisualUpdate>(
-            engine.base + hook_rva(HookId::trailer_visual_update));
-    engine.trailer_render =
-        reinterpret_cast<TrailerRender>(
-            engine.base + hook_rva(HookId::trailer_render));
-    engine.enabled = true;
-    log_line("[reverse-entity] Compatibility checks passed for every enabled hook; native entity backend ready.");
-    if constexpr (trace_all_model_loads)
-        log_line("[reverse-entity] Model-path tracing enabled; independent render-model pool available.");
-    if (single_entity_diagnostic)
-        log_line("[reverse-entity] Visibility calibration active: +6.0 m lateral, +2.5 m height.");
+    using namespace reverse_assist::compatibility;
+    const auto *command = find_hook(*active_build_profile, HookId::command_dispatch);
+    const auto *render = find_hook(*active_build_profile, HookId::vehicle_render_dispatch);
+    const auto *load = find_engine_helper(*active_build_profile, EngineHelperId::model_load);
+    const auto *transfer = find_engine_helper(*active_build_profile, EngineHelperId::model_transfer);
+    const auto *init = find_engine_helper(*active_build_profile, EngineHelperId::model_parameter_init);
+    const auto *transform = find_engine_helper(*active_build_profile, EngineHelperId::set_transform);
+    if (!command || !render || !load || !transfer || !init || !transform) return false;
+    engine.command_dispatch = reinterpret_cast<CommandDispatch>(engine.base + command->rva);
+    engine.vehicle_render_dispatch = reinterpret_cast<VehicleRenderDispatch>(engine.base + render->rva);
+    engine.model_load = reinterpret_cast<ModelLoad>(engine.base + load->rva);
+    engine.model_transfer = reinterpret_cast<ModelTransfer>(engine.base + transfer->rva);
+    engine.model_parameter_init = reinterpret_cast<ModelParameterInit>(engine.base + init->rva);
+    engine.set_transform = reinterpret_cast<SetTransform>(engine.base + transform->rva);
+    log_line("[reverse-entity] BuildProfile selected: id=" + std::string(active_build_profile->id) +
+             " match=sha256 enabled-hooks=" + std::to_string(hooks.size()));
     return true;
 }
 
@@ -1947,126 +482,10 @@ PrismTransform make_transform(double x, double y, double z, double heading,
     return transform;
 }
 
-PrismTransform make_local_transform(double x, double y, double z, double heading)
-{
-    PrismTransform transform{};
-    transform.x = static_cast<float>(x);
-    transform.y = static_cast<float>(y);
-    transform.z = static_cast<float>(z);
-    transform.sector_x = 0;
-    transform.sector_z = 0;
-    const auto half = heading * 0.5;
-    transform.qw = static_cast<float>(std::cos(half));
-    transform.qy = static_cast<float>(std::sin(half));
-    return transform;
-}
-
-void log_parent_attachment(std::uint64_t *model, std::uint64_t parent)
-{
-    std::ostringstream message;
-    message << "[reverse-entity] Attached frame model " << model
-            << " to vehicle-scene parent "
-            << reinterpret_cast<void *>(parent) << ".";
-    log_line(message.str());
-}
-
-std::uint64_t *unsafe_create_model(const char *path, std::uint64_t parent,
-                                   const PrismTransform *initial_transform)
-{
-    if (!parent || !initial_transform) return nullptr;
-    std::uint64_t output = 0;
-    std::uint64_t owned = 0;
-    const std::uint64_t default_look = 0;
-    const std::uint64_t default_variant = 0;
-
-    __try
-    {
-        native_creation_stage = 1;
-        engine.model_load(&output, &path, &default_variant, &default_look, 0);
-        if (!output) return nullptr;
-        if (!validate_process_heap("model load")) return nullptr;
-        log_diagnostic_once(logged_load_ok,
-                            "[reverse-entity] Single-entity diagnostic: model load ok.");
-        native_creation_stage = 2;
-        // Transfer the engine owner_ptr into stable storage. Keeping the raw
-        // loader result skips its ownership-state transition and corrupts the
-        // intrusive reference count during later world/resource cleanup.
-        engine.model_transfer(&owned, &output);
-        if (!owned) return nullptr;
-        if (!validate_process_heap("ownership transfer")) return nullptr;
-        log_diagnostic_once(
-            logged_transfer_ok,
-            "[reverse-entity] Single-entity diagnostic: ownership transfer ok.");
-        auto model = reinterpret_cast<std::uint64_t *>(owned);
-        // Match the verified Sign stand world-model creation sequence exactly:
-        // create the model unit, retain it, initialize its parameter packet, and
-        // publish an absolute world transform. Do not attach a vehicle parent;
-        // that would put the model back into the truck's composite hierarchy.
-        native_creation_stage = 3;
-        engine.model_parameter_init(model);
-        if (!validate_process_heap("scene parameter initialization")) return nullptr;
-        log_diagnostic_once(
-            logged_parameter_init_ok,
-            "[reverse-entity] Single-entity diagnostic: scene parameters initialized.");
-        native_creation_stage = 4;
-        engine.set_parent(reinterpret_cast<std::uint64_t>(model) + 0x10,
-                          parent);
-        engine.set_transform(reinterpret_cast<std::uint64_t>(model) + 0x10,
-                             initial_transform);
-        if (!validate_process_heap("parent attachment and initial transform"))
-            return nullptr;
-        log_parent_attachment(model, parent);
-        native_creation_stage = 5;
-        if (engine.model_activate) engine.model_activate(model, 0);
-        if (!validate_process_heap("world activation")) return nullptr;
-        log_diagnostic_once(
-            logged_activate_ok,
-            "[reverse-entity] Single-entity diagnostic: world activation ok.");
-        native_creation_stage = 6;
-        const auto vtable = *reinterpret_cast<std::uintptr_t **>(model);
-        if (!vtable || !vtable[0x140 / sizeof(std::uintptr_t)])
-            return nullptr;
-        const auto finalize =
-            reinterpret_cast<void(__fastcall *)(std::uint64_t *)>(
-                vtable[0x140 / sizeof(std::uintptr_t)]);
-        finalize(model);
-        if (!validate_process_heap("render-state finalization")) return nullptr;
-        log_diagnostic_once(
-            logged_finalize_ok,
-            "[reverse-entity] Single-entity diagnostic: render-state finalization ok.");
-        native_creation_stage = 7;
-        return model;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        faulted = true;
-        engine.enabled = false;
-        return nullptr;
-    }
-}
-
-std::uint64_t *create_model(reverse_assist::BodyKind kind, std::uint64_t parent,
-                            const PrismTransform *initial_transform)
-{
-    if (!engine.enabled || faulted) return nullptr;
-    const char *path = kind == reverse_assist::BodyKind::tractor
-        ? "/model/reverse_assist/tractor_box.pmd"
-        : "/model/reverse_assist/trailer_box.pmd";
-    auto *model = unsafe_create_model(path, parent, initial_transform);
-    if (faulted)
-    {
-        log_line("[reverse-entity] Native model creation faulted at stage " +
-                     std::to_string(native_creation_stage) +
-                     "; backend disabled for this run.",
-                 SCS_LOG_TYPE_error);
-    }
-    return model;
-}
-
 std::uint64_t *unsafe_create_render_model(
     reverse_assist::BodyKind kind, const PrismTransform *initial_transform)
 {
-    if (!initial_transform || !engine.enabled || faulted) return nullptr;
+    if (!initial_transform || !native_ready.load(std::memory_order_acquire)) return nullptr;
 
     const char *path = kind == reverse_assist::BodyKind::tractor
         ? "/model/reverse_assist/sweep_edge_blue.pmd"
@@ -2090,7 +509,6 @@ std::uint64_t *unsafe_create_render_model(
         engine.model_parameter_init(model);
         engine.set_transform(reinterpret_cast<std::uint64_t>(model) + 0x10,
                              initial_transform);
-        if (engine.model_activate) engine.model_activate(model, 0);
 
         const auto vtable = *reinterpret_cast<std::uintptr_t **>(model);
         if (!vtable || !vtable[0x140 / sizeof(std::uintptr_t)])
@@ -2136,12 +554,14 @@ bool unsafe_render_independent_prediction_frames(
 {
     if (!render_context) return true;
     std::lock_guard model_lock(prediction_models_mutex);
-    if (independent_frame_render_disabled.load(std::memory_order_acquire))
+    if (independent_frame_render_disabled.load(std::memory_order_acquire) ||
+        render_fault.load(std::memory_order_acquire))
         return true;
 
     PredictionFrameSet frames{};
     {
         std::lock_guard lock(prediction_frames_mutex);
+        if (prediction_frames.count == 0) return true;
         frames = prediction_frames;
     }
 
@@ -2172,151 +592,11 @@ bool unsafe_render_independent_prediction_frames(
         ++kind_index;
     }
 
-    if (frames.count != 0 &&
-        !logged_independent_frame_models.exchange(
-            true, std::memory_order_relaxed))
-    {
-        std::ostringstream message;
-        message << "[reverse-entity] Created independent render-only "
-                   "prediction models; active poses="
-                << frames.count << ".";
-        log_line(message.str());
-    }
-    if (frames.count != 0 &&
-        !logged_independent_frame_render.exchange(
-            true, std::memory_order_relaxed))
-        log_line("[reverse-entity] Tractor-side independent swept-area "
-                 "rendering is active.");
+    // Keep logging and file I/O out of the render callback.
+    if (first_draw_pending.load(std::memory_order_relaxed) &&
+        first_draw_pending.exchange(false, std::memory_order_relaxed))
+        first_draw_complete.store(true, std::memory_order_release);
     return true;
-}
-
-bool unsafe_call_set_transform(std::uint64_t *model, const PrismTransform *transform)
-{
-    __try
-    {
-        // model_inst_u embeds its placement_node_t at +0x10.
-        const auto setter = original_set_transform ? original_set_transform
-                                                   : engine.set_transform;
-        setter(reinterpret_cast<std::uint64_t>(model) + 0x10, transform);
-        // HeapValidate walks the whole process heap and is intentionally only
-        // used for the first transform. Running it every frame costs 10-20 FPS.
-        if (!logged_transform_ok)
-        {
-            if (!validate_process_heap("first transform update")) return false;
-            log_first_transform(transform);
-        }
-        return true;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        return false;
-    }
-}
-
-bool unsafe_call_set_parent(std::uint64_t *model, std::uint64_t parent)
-{
-    __try
-    {
-        const auto setter =
-            original_set_parent ? original_set_parent : engine.set_parent;
-        setter(reinterpret_cast<std::uint64_t>(model) + 0x10, parent);
-        return true;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        return false;
-    }
-}
-
-bool set_entity_transform(std::uint64_t *model, const PrismTransform *transform)
-{
-    if (unsafe_call_set_transform(model, transform)) return true;
-    log_line("[reverse-entity] Discarded a stale model instance.",
-             SCS_LOG_TYPE_warning);
-    return false;
-}
-
-void apply_transform_to_accessories(const PrismTransform &transform)
-{
-    std::vector<std::uint64_t *> captured;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        accessory_target_transform = transform;
-        captured = visible_accessory_models;
-    }
-
-    std::vector<std::uint64_t *> stale;
-    for (auto *model : captured)
-        if (!unsafe_call_set_transform(model, &transform))
-            stale.push_back(model);
-
-    if (stale.empty()) return;
-    std::lock_guard lock(accessory_models_mutex);
-    for (auto *model : stale)
-    {
-        std::erase(visible_accessory_models, model);
-        const auto placement_node =
-            reinterpret_cast<std::uint64_t>(model) + 0x10;
-        for (auto &node : visible_accessory_nodes)
-            if (node.load(std::memory_order_relaxed) == placement_node)
-                node.store(0, std::memory_order_relaxed);
-    }
-    log_line("[reverse-entity] Discarded stale final accessory instance.",
-             SCS_LOG_TYPE_warning);
-}
-
-Entity *entity_at(std::vector<Entity> &pool, std::size_t index,
-                  reverse_assist::BodyKind kind, std::uint64_t parent,
-                  const PrismTransform *initial_transform)
-{
-    if (index >= maximum_entities) return nullptr;
-    while (pool.size() <= index) pool.push_back({});
-    auto &entity = pool[index];
-    if (entity.model && (entity.kind != kind || entity.parent != parent))
-    {
-        const auto hidden = make_local_transform(0.0, -100.0, 0.0, 0.0);
-        set_entity_transform(entity.model, &hidden);
-        entity.model = nullptr;
-    }
-    if (!entity.model)
-    {
-        entity.kind = kind;
-        entity.parent = parent;
-        entity.model = create_model(kind, parent, initial_transform);
-    }
-    return entity.model ? &entity : nullptr;
-}
-
-std::uint64_t unsafe_read_parent(std::uint64_t *model)
-{
-    __try
-    {
-        // placement_node_t begins at model + 0x10; its parent pointer is +0x40.
-        return *reinterpret_cast<std::uint64_t *>(
-            reinterpret_cast<std::uint8_t *>(model) + 0x50);
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        return 0;
-    }
-}
-
-std::vector<std::uint64_t> current_accessory_parents()
-{
-    std::vector<std::uint64_t *> models;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        models = visible_accessory_models;
-    }
-    std::vector<std::uint64_t> parents;
-    for (auto it = models.rbegin(); it != models.rend(); ++it)
-    {
-        const auto parent = unsafe_read_parent(*it);
-        if (parent != 0 &&
-            std::find(parents.begin(), parents.end(), parent) == parents.end())
-            parents.push_back(parent);
-    }
-    return parents;
 }
 
 bool unsafe_destroy_model(std::uint64_t *model)
@@ -2330,8 +610,7 @@ bool unsafe_destroy_model(std::uint64_t *model)
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
-        faulted = true;
-        engine.enabled = false;
+        render_fault.store(true, std::memory_order_release);
         return false;
     }
 }
@@ -2339,52 +618,35 @@ bool unsafe_destroy_model(std::uint64_t *model)
 void suspend_prediction_rendering()
 {
     independent_frame_render_disabled.store(true, std::memory_order_release);
-    // Wait for any render already in progress. These unparented models are
-    // submitted only here and are reused across pauses. Keep the bounded
-    // pool for the process lifetime so teardown never invokes native release.
+    // Wait for the active draw. Pauses keep the pool for reuse. Only the
+    // early quit callback releases native owners while the engine is live.
     std::lock_guard model_lock(prediction_models_mutex);
     std::lock_guard frame_lock(prediction_frames_mutex);
+    frames_available.store(false, std::memory_order_release);
     prediction_frames = {};
 }
 
 void release_prediction_models_before_quit()
 {
     suspend_prediction_rendering();
-    std::lock_guard model_lock(prediction_models_mutex);
+    std::unique_lock model_lock(prediction_models_mutex);
     std::size_t released = 0;
+    std::size_t failed = 0;
     const auto release_pool = [&](auto &models) {
         for (auto *&model : models)
         {
             if (!model) continue;
             if (unsafe_destroy_model(model)) ++released;
+            else ++failed;
             model = nullptr;
         }
     };
     release_pool(tractor_prediction_models);
     release_pool(trailer_prediction_models);
-    log_line("[reverse-entity] Quit command: released " + std::to_string(released) +
-             " prediction models before engine teardown.");
-}
-
-void destroy_tail(std::vector<Entity> &pool, std::size_t first)
-{
-    bool destroy_fault = false;
-    for (std::size_t i = first; i < pool.size(); ++i)
-    {
-        if (pool[i].model && !unsafe_destroy_model(pool[i].model))
-            destroy_fault = true;
-        pool[i].model = nullptr;
-    }
-    pool.resize(first);
-    if (destroy_fault)
-        log_line("[reverse-entity] Native model destruction faulted; backend disabled.",
-                 SCS_LOG_TYPE_error);
-}
-
-void destroy_all_entities()
-{
-    destroy_tail(entities, 0);
-    destroy_tail(trailer_entities, 0);
+    model_lock.unlock();
+    log_line("[reverse-entity] Quit cleanup: released=" + std::to_string(released) +
+             " failed=" + std::to_string(failed),
+             failed ? SCS_LOG_TYPE_warning : SCS_LOG_TYPE_message);
 }
 
 std::vector<reverse_assist::WheelSpec> configured_wheels(
@@ -2584,58 +846,33 @@ void update_vehicle_configuration(
         else
             telemetry.trailer_configuration = next;
     }
-
-    const auto wheels = configured_wheels(next);
-    std::ostringstream message;
-    message << std::fixed << std::setprecision(2);
-    if (is_truck)
-    {
-        const double hook_z = next.hook_valid
-            ? static_cast<double>(next.hook.z)
-            : std::numeric_limits<double>::quiet_NaN();
-        const double hook_x = next.hook_valid
-            ? static_cast<double>(next.hook.x)
-            : std::numeric_limits<double>::quiet_NaN();
-        const auto geometry =
-            reverse_assist::estimate_tractor_spec(
-                wheels, hook_z, hook_x);
-        message << "[reverse-entity] Truck geometry: wheels="
-                << wheels.size()
-                << " wheelbase=" << geometry.wheelbase
-                << " length=" << geometry.length
-                << " width=" << geometry.width
-                << " hook-offset=" << geometry.hook_from_rear
-                << " hook-lateral="
-                << geometry.hook_right_from_rear;
-    }
-    else
-    {
-        const double hook_z = next.hook_valid
-            ? static_cast<double>(next.hook.z) : 0.0;
-        const auto geometry =
-            reverse_assist::estimate_trailer_spec(
-                0.0, hook_z, wheels);
-        message << "[reverse-entity] Trailer geometry: wheels="
-                << wheels.size()
-                << " axle-to-hook=" << geometry.axle_to_hitch
-                << " rear-overhang=" << geometry.rear_overhang
-                << " width=" << geometry.width;
-    }
-    log_line(message.str());
 }
 
 void update_prediction_frame_targets()
 {
-    // Prediction rendering
-    // uses plugin-owned model instances so the prediction survives detaching
-    // the trailer and every sampled pose keeps its own transform.
+    if (!native_ready.load(std::memory_order_acquire)) return;
+    if (render_fault.load(std::memory_order_acquire))
     {
-        std::lock_guard lock(prediction_frames_mutex);
-        prediction_frames = {};
-    }
-    if (!telemetry.driving || !telemetry.truck_valid ||
-        telemetry.gear >= 0)
+        if (!fault_reported)
+        {
+            fault_reported = true;
+            log_line("[reverse-entity] Model creation or drawing failed. Guidance disabled for this session.",
+                     SCS_LOG_TYPE_error);
+        }
         return;
+    }
+    if (first_draw_complete.load(std::memory_order_acquire) &&
+        first_draw_complete.exchange(false))
+        log_line("[reverse-entity] Prediction models drawn.");
+    if (!telemetry.driving || !telemetry.truck_valid || telemetry.gear >= 0)
+    {
+        if (frames_available.exchange(false, std::memory_order_acq_rel))
+        {
+            std::lock_guard lock(prediction_frames_mutex);
+            prediction_frames.count = 0;
+        }
+        return;
+    }
 
     static reverse_assist::StableWheelTopologyFilter<
         reverse_assist::TractorSpec> truck_topology_filter;
@@ -2951,120 +1188,14 @@ void update_prediction_frame_targets()
                      reverse_assist::BodyKind::trailer);
     publish_boundary(trailer_track.right,
                      reverse_assist::BodyKind::trailer);
-    if (frames.count == 0) return;
 
-    {
-        std::lock_guard lock(prediction_frames_mutex);
-        prediction_frames = frames;
-    }
-}
-
-void update_entities()
-{
-    update_prediction_frame_targets();
-    if (!engine.enabled || faulted) return;
-    if (!telemetry.driving || !telemetry.truck_valid) return;
-
-    // Both the telemetry "started" event and the first placement sample can
-    // arrive while the profile/vehicle unit graph is still being assembled.
-    // Do not mutate the accessory or create a native model until the driving
-    // scene and the final drawable accessory record have independently remained
-    // stable for a full warm-up interval.
-    const auto now = GetTickCount64();
-    const auto started =
-        driving_started_tick.load(std::memory_order_acquire);
-    if (started == 0 || now - started < driving_scene_warmup_ms)
-        return;
-    if constexpr (!model_load_hook_only)
-    {
-        const auto drawable_ready =
-            final_accessory_ready_tick.load(std::memory_order_acquire);
-        if (drawable_ready == 0 ||
-            now - drawable_ready < final_drawable_warmup_ms)
-            return;
-    }
-
-    bool accessory_ready = false;
-    {
-        std::lock_guard lock(accessory_models_mutex);
-        accessory_ready = !visible_accessory_models.empty();
-    }
-    if (!accessory_ready) return;
-
-    if (!logged_driving_scene_ready.exchange(true,
-                                             std::memory_order_relaxed))
-        log_line("[reverse-entity] Driving scene and final accessory record are stable; native reverse creation enabled.");
-
-    if constexpr (!independent_world_entity_enabled) return;
-
-    if (telemetry.gear >= 0)
-    {
-        const auto hidden = make_local_transform(0.0, -100.0, 0.0, 0.0);
-        for (auto &entity : entities)
-        {
-            if (entity.model && !set_entity_transform(entity.model, &hidden))
-                entity.model = nullptr;
-        }
-        return;
-    }
-
-    std::vector<reverse_assist::TrailerSpec> trailers;
-    if (telemetry.trailer_connected && telemetry.trailer_valid)
-    {
-        const double truck_heading = telemetry.truck.orientation.heading * 2.0 * reverse_assist::pi;
-        const double trailer_heading = telemetry.trailer.orientation.heading * 2.0 * reverse_assist::pi;
-        trailers.push_back({reverse_assist::normalize_angle(trailer_heading - truck_heading),
-                            7.2, 3.0, 2.55});
-    }
-    const auto prediction = reverse_assist::predict_reverse_boxes(
-        telemetry.steering, 3.8, 7.0, 2.55, trailers, 0.0, 0.0, -2.4, 12.0, 0.10, 1.0);
-
-    // Use the farthest predicted footprint of the last trailer. With no
-    // trailer, fall back to the farthest tractor footprint.
-    const reverse_assist::GroundBox *selected = nullptr;
-    const auto desired_kind = trailers.empty() ? reverse_assist::BodyKind::tractor
-                                                : reverse_assist::BodyKind::trailer;
-    for (const auto &box : prediction.boxes)
-    {
-        if (box.kind == desired_kind) selected = &box;
-    }
-    if (!selected) return;
-
-    if (!entities.empty() && entities.front().kind != desired_kind)
-    {
-        const auto hidden = make_local_transform(0.0, -100.0, 0.0, 0.0);
-        for (auto &entity : entities)
-            if (entity.model) set_entity_transform(entity.model, &hidden);
-        entities.clear();
-    }
-
-    // Attach one independent prediction model to each game-owned
-    // interior/exterior vehicle-scene parent.  The pose is intentionally local
-    // to that parent; this keeps the object in the normal Prism3D visibility
-    // chain without touching camera or render records.
-    const auto parents = current_accessory_parents();
-    if (parents.empty()) return;
-    const auto transform = make_local_transform(
-        selected->pose.x, 0.35, selected->pose.z,
-        selected->pose.heading);
-    const auto count = std::min(parents.size(), maximum_entities);
-    for (std::size_t index = 0; index < count; ++index)
-    {
-        auto *entity = entity_at(
-            entities, index, desired_kind, parents[index], &transform);
-        if (!entity) continue;
-        if (!set_entity_transform(entity->model, &transform))
-            entity->model = nullptr;
-    }
-    for (std::size_t index = count; index < entities.size(); ++index)
-    {
-        if (entities[index].model)
-        {
-            const auto hidden =
-                make_local_transform(0.0, -100.0, 0.0, 0.0);
-            set_entity_transform(entities[index].model, &hidden);
-        }
-    }
+    // Publish a complete snapshot. Never clear a visible frame while the next
+    // one is being calculated, and never republish after suspend/quit.
+    std::lock_guard lock(prediction_frames_mutex);
+    if (independent_frame_render_disabled.load(std::memory_order_acquire) ||
+        quit_requested.load(std::memory_order_acquire)) return;
+    prediction_frames = frames;
+    frames_available.store(frames.count != 0, std::memory_order_release);
 }
 
 SCSAPI_VOID channel_callback(const scs_string_t, const scs_u32_t,
@@ -3181,24 +1312,10 @@ SCSAPI_VOID event_callback(const scs_event_t event,
             telemetry.truck_wheels = {};
             telemetry.trailer_wheels = {};
         }
-        driving_started_tick.store(GetTickCount64(),
-                                   std::memory_order_release);
-        logged_driving_scene_ready.store(false,
-                                         std::memory_order_relaxed);
     }
     else if (event == SCS_TELEMETRY_EVENT_paused)
     {
         suspend_prediction_rendering();
-        if (!entities.empty() && telemetry.truck_valid)
-        {
-            const auto hidden = make_local_transform(0.0, -100.0, 0.0, 0.0);
-            for (auto &entity : entities)
-                if (entity.model) set_entity_transform(entity.model, &hidden);
-        }
-        // Keep the hidden leaked owner alive until process exit. Releasing the
-        // reverse-engineered owner during scene teardown previously caused
-        // shutdown hangs; a later driving scene receives a fresh instance.
-        entities.clear();
         telemetry.driving = false;
         telemetry.truck_valid = false;
         telemetry.trailer_valid = false;
@@ -3207,12 +1324,8 @@ SCSAPI_VOID event_callback(const scs_event_t event,
             telemetry.truck_wheels = {};
             telemetry.trailer_wheels = {};
         }
-        player_trailer_object.store(0, std::memory_order_release);
-        driving_started_tick.store(0, std::memory_order_release);
-        logged_driving_scene_ready.store(false,
-                                         std::memory_order_relaxed);
     }
-    else if (event == SCS_TELEMETRY_EVENT_frame_end) update_entities();
+    else if (event == SCS_TELEMETRY_EVENT_frame_end) update_prediction_frame_targets();
 }
 
 bool register_channel(const scs_telemetry_init_params_v101_t *params, const char *name,
@@ -3244,27 +1357,34 @@ SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version,
                                  const scs_telemetry_init_params_t *const params)
 {
     if (version != SCS_TELEMETRY_VERSION_1_01) return SCS_RESULT_unsupported;
+    if (!params || minhook_owned) return SCS_RESULT_generic_error;
+    quit_requested.store(false);
+    render_fault.store(false);
+    fault_reported = false;
+    first_draw_pending.store(true);
+    first_draw_complete.store(false);
+    telemetry = {};
     const auto *api = static_cast<const scs_telemetry_init_params_v101_t *>(params);
     game_log = api->common.log;
-    if (initialize_engine())
-    {
-        if constexpr (lifecycle_hooks_enabled)
-        {
-            if (!install_model_load_hook()) engine.enabled = false;
-        }
-        else
-        {
-            engine.enabled = false;
-            log_line("[reverse-entity] Safety baseline active: native lifecycle hooks disabled.");
-        }
-    }
 
+    const auto executable = executable_path();
+    if (!executable.empty())
+        log_path = executable.parent_path().parent_path().parent_path() /
+                   "ETS2ReverseEntityRuntime.log";
+    // SCS may unload the DLL immediately on a failed initialization. Do not
+    // install any hooks until every mandatory registration has succeeded.
     const bool channels =
         register_channel(api, SCS_TELEMETRY_TRUCK_CHANNEL_displayed_gear, SCS_VALUE_TYPE_s32, 1) &&
         register_channel(api, SCS_TELEMETRY_TRUCK_CHANNEL_effective_steering, SCS_VALUE_TYPE_float, 2) &&
         register_channel(api, SCS_TELEMETRY_TRUCK_CHANNEL_world_placement, SCS_VALUE_TYPE_dplacement, 3) &&
         register_channel(api, SCS_TELEMETRY_TRAILER_CHANNEL_connected, SCS_VALUE_TYPE_bool, 4) &&
         register_channel(api, SCS_TELEMETRY_TRAILER_CHANNEL_world_placement, SCS_VALUE_TYPE_dplacement, 5);
+
+    if (!channels)
+    {
+        log_line("[reverse-entity] Required telemetry unavailable. No hooks installed.", SCS_LOG_TYPE_error);
+        return SCS_RESULT_generic_error;
+    }
     std::size_t wheel_channels = 0;
     for (scs_u32_t index = 0;
          index < static_cast<scs_u32_t>(maximum_config_wheels);
@@ -3305,20 +1425,27 @@ SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version,
     }
     log_line("[reverse-entity] Per-wheel telemetry channels registered: " +
              std::to_string(wheel_channels));
-    log_line("[reverse-entity] Early quit cleanup test active.");
     const bool events =
         api->register_for_event(SCS_TELEMETRY_EVENT_frame_end, event_callback, nullptr) == SCS_RESULT_ok &&
         api->register_for_event(SCS_TELEMETRY_EVENT_started, event_callback, nullptr) == SCS_RESULT_ok &&
         api->register_for_event(SCS_TELEMETRY_EVENT_paused, event_callback, nullptr) == SCS_RESULT_ok &&
         api->register_for_event(SCS_TELEMETRY_EVENT_configuration, event_callback, nullptr) == SCS_RESULT_ok;
-    return channels && events ? SCS_RESULT_ok : SCS_RESULT_generic_error;
+
+    if (!events)
+    {
+        log_line("[reverse-entity] Event registration failed. No hooks installed.", SCS_LOG_TYPE_error);
+        return SCS_RESULT_generic_error;
+    }
+    if (initialize_engine(executable) && !install_native_hooks())
+        log_line("[reverse-entity] Native backend unavailable. Telemetry only.", SCS_LOG_TYPE_warning);
+    return SCS_RESULT_ok;
 }
 
 SCSAPI_VOID scs_telemetry_shutdown(void)
 {
-    log_line("[reverse-entity] Telemetry shutdown started.");
+    quit_requested.store(true, std::memory_order_release);
     suspend_prediction_rendering();
-    engine.enabled = false;
-    remove_model_load_hook();
-    log_line("[reverse-entity] Telemetry shutdown completed.");
+    if (remove_native_hooks())
+        log_line("[reverse-entity] Telemetry shutdown completed.");
+    game_log = nullptr;
 }
