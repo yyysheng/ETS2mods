@@ -5,12 +5,28 @@
     "licenses/LICENSE.scs-sdk.txt",
     "licenses/LICENSE.scs-telemetry.txt",
     "licenses/LICENSE.minhook.txt",
-    "licenses/LICENSE.historical-MIT.txt"
+    "licenses/LICENSE.historical-MIT.txt",
+    "LICENSE_SCOPE.json",
+    "licenses/Source-Available-B1.txt",
+    "licenses/MIT-Project.txt"
   ],
   "purpose": "Public reproducible-build configuration; not included in end-user packages. No private evidence is required.",
-  "release_version": "1.62.3.3",
-  "license_mode": "historical-MIT-code",
+  "release_version": "1.62.4.2",
+  "license_mode": "mixed-B1",
   "historical_mit_sha256_lf": "1e9643b5f92000c22078a31798aef2ad61f243ca9deceb62afe7d2c0de34ad6b",
   "historical_mit_hash_rule": "sha256:utf8-crlf-to-lf-only-v1",
-  "proprietary_active": false
+  "proprietary_active": true,
+  "approval_state": "release",
+  "terms_revision": "B1",
+  "notice_sha256_lf": {
+    "LICENSE": "e80cfa09f8bb6db5618f4edbdc6cbe71f305295f79beeff14524a32b61cb8dac",
+    "THIRD_PARTY_NOTICES.md": "4d5005aa934da4dac4f95dd2519b626f04109babdbe7e6b21af3adbddaf7ad47",
+    "licenses/LICENSE.scs-sdk.txt": "da45ffca18f44f1fd26b4fb8da8767bbf0f052799c60838c1e8fbee4fbe07b50",
+    "licenses/LICENSE.scs-telemetry.txt": "c6f739c28bd3ac87ca186aafa606a2ecd0e17e5b1f3863ac1707aca58f140a5e",
+    "licenses/LICENSE.minhook.txt": "2bfff5fa29fc5d1cb2745acfaad9d930e983f5c8dd97e0ec5735d9199cf8f416",
+    "licenses/LICENSE.historical-MIT.txt": "1e9643b5f92000c22078a31798aef2ad61f243ca9deceb62afe7d2c0de34ad6b",
+    "LICENSE_SCOPE.json": "64e32fa569d83268d69817ce925caf94ee0c233295dd928a742389765f2eaf40",
+    "licenses/Source-Available-B1.txt": "e289662300cbe797df091e9860dd63b93c039df27eb2be272d63b8472e403a27",
+    "licenses/MIT-Project.txt": "2fda76e996fe81c99cb4f2de39b44810899d31d82176f160d8ae47e4e5111ef5"
+  }
 }

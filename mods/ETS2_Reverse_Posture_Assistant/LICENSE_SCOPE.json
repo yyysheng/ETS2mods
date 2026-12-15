@@ -1,0 +1,403 @@
+{
+  "release": "1.62.4.2",
+  "terms": "B1",
+  "licensor": "yyysheng (幽笙)",
+  "contact": "https://github.com/yyysheng/ETS2mods/issues",
+  "baseline_commit": "b18b3fcb5022ec6830f98d11687149cbe9f5a023",
+  "project_path": "mods/ETS2_Reverse_Posture_Assistant/",
+  "interpretation": "One-based inclusive source ranges from comparison with the indicated baseline files. These are outer limits only. Only protectable original additions controlled by the licensor within the ranges are covered. Prior grants, moved or reused code, facts, common idioms, third-party material and all assets are excluded. SHA-256 uses CRLF folded to LF only. See LICENSE.",
+  "restricted_candidates": [
+    {
+      "path": "src/entity_runtime/native_entity_runtime.cpp",
+      "baseline_path": "src/entity_runtime/native_entity_runtime.cpp",
+      "baseline_sha256_lf": "4953a8c6a7ced6eae13a1e776b2533c4e5a14874828462a5b3a5d606ce9c96a6",
+      "sha256_lf": "42494d0d975051144ae6a133bb71b3106379424bbfd441e451109fb882a32a83",
+      "candidate_line_ranges": [
+        [
+          35,
+          46
+        ],
+        [
+          50,
+          52
+        ],
+        [
+          58,
+          58
+        ],
+        [
+          151,
+          151
+        ],
+        [
+          154,
+          154
+        ],
+        [
+          161,
+          162
+        ],
+        [
+          182,
+          184
+        ],
+        [
+          191,
+          197
+        ],
+        [
+          204,
+          204
+        ],
+        [
+          206,
+          212
+        ],
+        [
+          214,
+          215
+        ],
+        [
+          219,
+          219
+        ],
+        [
+          221,
+          222
+        ],
+        [
+          225,
+          225
+        ],
+        [
+          227,
+          258
+        ],
+        [
+          262,
+          262
+        ],
+        [
+          264,
+          265
+        ],
+        [
+          267,
+          267
+        ],
+        [
+          270,
+          275
+        ],
+        [
+          277,
+          277
+        ],
+        [
+          280,
+          286
+        ],
+        [
+          288,
+          288
+        ],
+        [
+          291,
+          292
+        ],
+        [
+          294,
+          295
+        ],
+        [
+          298,
+          299
+        ],
+        [
+          343,
+          343
+        ],
+        [
+          380,
+          380
+        ],
+        [
+          402,
+          403
+        ],
+        [
+          418,
+          418
+        ],
+        [
+          432,
+          447
+        ],
+        [
+          488,
+          488
+        ],
+        [
+          557,
+          558
+        ],
+        [
+          564,
+          564
+        ],
+        [
+          595,
+          598
+        ],
+        [
+          613,
+          613
+        ],
+        [
+          621,
+          622
+        ],
+        [
+          625,
+          625
+        ],
+        [
+          632,
+          632
+        ],
+        [
+          634,
+          634
+        ],
+        [
+          640,
+          640
+        ],
+        [
+          646,
+          649
+        ],
+        [
+          853,
+          869
+        ],
+        [
+          872,
+          872
+        ],
+        [
+          875,
+          875
+        ],
+        [
+          1192,
+          1193
+        ],
+        [
+          1195,
+          1196
+        ],
+        [
+          1198,
+          1198
+        ],
+        [
+          1328,
+          1328
+        ],
+        [
+          1360,
+          1366
+        ],
+        [
+          1370,
+          1375
+        ],
+        [
+          1383,
+          1387
+        ],
+        [
+          1434,
+          1441
+        ],
+        [
+          1446,
+          1446
+        ],
+        [
+          1448,
+          1448
+        ],
+        [
+          1450,
+          1450
+        ]
+      ],
+      "packaged_as": "runtime/ETS2ReverseEntityRuntime.dll"
+    },
+    {
+      "path": "src/entity_runtime/build_profiles.hpp",
+      "baseline_path": "src/entity_runtime/build_profiles.hpp",
+      "baseline_sha256_lf": "91f92df0c0fd0dceb2978b7b0e6ebdb70dee995bdd264dc28bd7bd0bb001d958",
+      "sha256_lf": "63339d50791dd0e2b0d8e6b00d37922acd1473eaffe9562df2bd00d8721aecdb",
+      "candidate_line_ranges": [
+        [
+          12,
+          12
+        ],
+        [
+          20,
+          20
+        ],
+        [
+          46,
+          46
+        ],
+        [
+          50,
+          51
+        ],
+        [
+          53,
+          53
+        ],
+        [
+          58,
+          58
+        ],
+        [
+          62,
+          64
+        ],
+        [
+          67,
+          67
+        ],
+        [
+          74,
+          76
+        ],
+        [
+          78,
+          80
+        ],
+        [
+          82,
+          82
+        ],
+        [
+          86,
+          86
+        ]
+      ],
+      "packaged_as": "runtime/ETS2ReverseEntityRuntime.dll"
+    },
+    {
+      "path": "packaging/Setup.ps1",
+      "baseline_path": "packaging/Install.ps1",
+      "baseline_sha256_lf": "aeb332c54bac797208690e87a519e73a72f47b8b8885a71101abf631c15d5a8a",
+      "sha256_lf": "ab26b7663eb2d3a43fd1b0224a0169cf9d3efb572499437546c810390a375013",
+      "candidate_line_ranges": [
+        [
+          1,
+          2
+        ],
+        [
+          4,
+          9
+        ],
+        [
+          11,
+          19
+        ],
+        [
+          21,
+          36
+        ],
+        [
+          39,
+          41
+        ],
+        [
+          44,
+          45
+        ],
+        [
+          47,
+          52
+        ],
+        [
+          54,
+          57
+        ],
+        [
+          59,
+          109
+        ],
+        [
+          112,
+          119
+        ],
+        [
+          121,
+          202
+        ]
+      ],
+      "packaged_as": "installer/Setup.ps1"
+    },
+    {
+      "path": "packaging/Install-Update.cmd",
+      "baseline_path": "packaging/Install-Full.bat",
+      "baseline_sha256_lf": "48d7fadfb7ddcf418f523a0e215e6bdfefb6ee48d5f473e2741aff1a241dd024",
+      "sha256_lf": "b4bbd00dde8da7307758cde23e2b56b63c031e779d5f1940627f76b7f4210853",
+      "candidate_line_ranges": [
+        [
+          2,
+          7
+        ],
+        [
+          9,
+          9
+        ]
+      ],
+      "packaged_as": "Install-Update.cmd"
+    },
+    {
+      "path": "packaging/Reinstall.cmd",
+      "baseline_path": "packaging/Install-Full.bat",
+      "baseline_sha256_lf": "48d7fadfb7ddcf418f523a0e215e6bdfefb6ee48d5f473e2741aff1a241dd024",
+      "sha256_lf": "6502df18f7462febb92a9622b8817b618080645536055fe01bfd3717b9fc1f01",
+      "candidate_line_ranges": [
+        [
+          2,
+          7
+        ],
+        [
+          9,
+          9
+        ]
+      ],
+      "packaged_as": "Reinstall.cmd"
+    },
+    {
+      "path": "packaging/Uninstall.cmd",
+      "baseline_path": "packaging/Install-Runtime-Only.bat",
+      "baseline_sha256_lf": "70b34814fedb89440f263b8e3836e7a7aadc6c25a8e75c0f662402d7e3991e09",
+      "sha256_lf": "03fa4afe6db0c633c4e78d64c9022b5d895400278b9658d0fa18bb4a293cfdf8",
+      "candidate_line_ranges": [
+        [
+          2,
+          7
+        ],
+        [
+          9,
+          9
+        ]
+      ],
+      "packaged_as": "Uninstall.cmd"
+    }
+  ],
+  "mit_project": "Original code outside this schedule, including tools, tests, build files, metadata code and kinematics, subject to historical notices and external rights.",
+  "restricted_assets": []
+}

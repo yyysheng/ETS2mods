@@ -1,11 +1,9 @@
 # Prospective licensing policy
 
-No proprietary license is active. Any future change requires an explicitly approved new release, immutable commit and published scope identifying the rights holder and covered files/portions.
+The effective profile for v1.62.4.2 is [mixed B1](LICENSE). It covers only the author's new runtime and installer expression identified in [the release schedule](LICENSE_SCOPE.json). Historical grants remain available on their original terms. See [LICENSE_HISTORY.md](LICENSE_HISTORY.md).
 
-Eligible original code includes code for which the rights holder has full authority to relicense, EVEN IF that same original code was previously published under MIT. The future proprietary scope is not limited to new or newly added code. A later proprietary distribution cannot revoke or narrow previously granted MIT rights for historical copies. Historical MIT covered the original project code within its then-applicable scope, not only third-party components.
+A different scope or future revision requires an explicitly approved release, a new reviewed profile, an identified rights holder and a published schedule tied to the release commit. A rights holder can offer fully controlled original code under different terms in a future release, subject to existing rights. No change can withdraw permissions already granted on previously distributed copies.
 
-Third-party code and contributions lacking sufficient relicensing authority cannot be claimed as exclusively proprietary original code. Mixed files require explicit attribution and scope boundaries. Models and textures require independent ownership and historical-grant review; historical asset terms remain unresolved and are not retroactively designated MIT or proprietary.
+Contributions and third-party material must be considered separately. Mixed files require explicit attribution and scope boundaries. Models and textures require independent review. This policy grants no rights in them. v0.6.0 is outside the historical mapping.
 
-Private evidence, approval records and inactive detailed contract drafts are maintained outside this public repository. They are not build inputs. Once a future switch is approved, its effective public license, scope and release-specific packaging profile must be reviewed together. Current packaging supports only the historical-MIT profile and fails closed for other modes.
-
-This policy does not modify historic Git tags or grants. ETS2 v0.6.0 is outside this remediation and is not a basis for inferring inheritance.
+The release tools verify the current profile and notices. Private audit records and inactive drafts are kept outside the repository.

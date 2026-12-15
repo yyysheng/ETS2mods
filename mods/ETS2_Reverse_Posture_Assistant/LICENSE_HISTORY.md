@@ -15,6 +15,6 @@ This mapping is based on the LICENSE actually present at each listed tag, not pr
 | reverse-posture-assistant-v0.10.9 | `111eb1028fa56c5992ba5d2853d7a394699c6646` | `1e9643b5f92000c22078a31798aef2ad61f243ca9deceb62afe7d2c0de34ad6b` | MIT text preserved |
 | reverse-posture-assistant-v0.10.7 | `6f2f7764fc72e9c66c0da961aae3f8b959d38222` | `1e9643b5f92000c22078a31798aef2ad61f243ca9deceb62afe7d2c0de34ad6b` | MIT text preserved |
 
-The exact baseline MIT text is retained in licenses/LICENSE.historical-MIT.txt; the current LICENSE is a scope index. A future proprietary cutover is not activated. For mixed files, original third-party rights remain applicable. Asset coverage needs separate evidence.
+The exact baseline MIT text is retained in licenses/LICENSE.historical-MIT.txt; the current LICENSE is a scope index. For 1.62.4.2 see LICENSE and LICENSE_SCOPE.json. This history is unchanged by B1. For mixed files, original third-party rights remain applicable. Asset coverage needs separate evidence.
 
 Integrity convention: the table preserves SHA-256 of the original Git LICENSE blob bytes. These mapped blobs use LF. LICENSE_PACKAGE.json verifies SHA-256 after CRLF-to-LF-only canonicalization, so LF and CRLF checkouts are accepted with no other text normalization. See LICENSE_SCOPE.md.

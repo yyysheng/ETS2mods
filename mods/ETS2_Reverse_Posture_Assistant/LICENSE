@@ -1,16 +1,47 @@
-PROJECT LICENSING NOTICE — ETS2_Reverse_Posture_Assistant
+ETS2 Reverse Posture Assistant / 倒车姿态助手
+1.62.4.2 · Mixed licensing / 混合许可 · B1
+Copyright (c) 2026 yyysheng (幽笙)
+https://github.com/yyysheng/ETS2mods/issues
 
-Current distribution profile: 1.62.3.3; historical-MIT-code.
-Historical scope audited here: v0.10.7 through v1.62.3.3. ETS2 v0.6.0 is outside this notice and is not used to infer inheritance.
+本目录采用分项许可。请将本索引、LICENSE_SCOPE.json 及 licenses/ 中的适用文本一并阅读。
+本版自有运行时和安装器中列明的新增原创表达适用 licenses/Source-Available-B1.txt。
+玩家可免费使用、自行编译和审查。公开再发行受限部分或将其打入其他发行包需另行获准。
+历史 MIT 授权、第三方权利、平台权限和法定例外均予保留。游戏资源另行处理。
 
-1. HISTORICAL ORIGINAL CODE
-The full original license is reproduced without amendment in licenses/LICENSE.historical-MIT.txt. For code covered by that license at the historical versions listed above, its MIT permissions remain effective. The historical MIT grant covered the original project code within its then-applicable scope; it was NOT limited to third-party code. This notice neither revokes nor retroactively narrows those grants. The original license controls if a summary conflicts with it. No new blanket MIT grant for unidentified later additions is made by this index.
+1. Historical code
+For original project code already offered under MIT, all prior grants remain
+available on their original terms. See licenses/LICENSE.historical-MIT.txt.
+The comparison baseline is v1.62.3.3 at b18b3fcb5022ec6830f98d11687149cbe9f5a023.
+Earlier grants are preserved even where a file was renamed, copied or reorganized.
+Nothing here changes earlier releases or infers a license for v0.6.0.
 
-2. MODELS, TEXTURES AND OTHER ASSETS
-Historical asset-license coverage is unresolved. This notice does not retroactively declare all assets MIT, and does not declare all assets proprietary. Existing lawful rights remain unaffected. Independent authorship, original grants and third-party/game-derived portions require file-level evidence before any future proprietary asset designation.
+2. New runtime and installer code
+Only the licensor's protectable new expression identified in LICENSE_SCOPE.json
+is subject to licenses/Source-Available-B1.txt. In mixed files, the schedule is
+an upper bound. Prior MIT portions, third-party content and unprotectable
+elements are excluded. The corresponding compiled portions of
+ETS2ReverseEntityRuntime.dll and packaged copies of the named scripts follow
+those terms. No restriction extends to a separate program merely because
+it interacts with this mod. This release as a whole is source-available.
 
-3. THIRD-PARTY COMPONENTS
-SCS SDK, Hans telemetry wrapper provenance, MinHook and HDE retain their original copyright and license notices in THIRD_PARTY_NOTICES.md and licenses/. They do not establish a license for the entire project. ReversePlanner additionally retains ETS2LA and historical upstream-code grants.
+3. MIT portions
+The licensor's own build tools under tools/, project and test files, kinematics
+code under src/world_runtime/, and other original project code outside the
+restricted schedule are offered under licenses/MIT-Project.txt. Preserve
+applicable historical notices as well. This grant covers the author's own
+new user and build documentation. Historical documents retain their terms.
+License texts are included for accurate reproduction with the materials.
 
-4. FUTURE ORIGINAL CODE
-A prospective proprietary license may govern only material for which the licensor holds the necessary rights, explicitly identified by file or portion, beginning at an approved NEW release version and immutable commit. Eligible original code includes previously MIT-published original code if the licensor holds full relicensing authority; eligibility is not limited to new additions. Third-party code lacking that authority is excluded. No proprietary cutover is active in this distribution. Earlier lawful MIT rights and third-party permissions survive any later cutover. Merely changing this notice, renaming a file or rebuilding a binary does not revoke earlier rights.
+4. Other rights
+Third-party software, including MinHook, HDE and SCS SDK, keeps its own
+licenses. See THIRD_PARTY_NOTICES.md and licenses/. Models, textures, icons,
+materials, game definitions, screenshots, branding and other game assets are
+outside both new code grants. No new ownership, exclusivity or relicensing
+of these assets is asserted. Existing rights and applicable platform terms
+remain in place. A notice in an asset-only package does not put its assets
+under the source restrictions. Contact the relevant rights holder for uses
+outside existing permissions.
+
+This index applies to this mod only. The terms apply to distributions
+expressly issued under this B1 index. A local review build does not authorize
+publication or change the license on a separate copy already distributed.

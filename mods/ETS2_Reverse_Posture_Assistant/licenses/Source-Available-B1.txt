@@ -1,0 +1,53 @@
+ETS2 Reverse Posture Assistant · 1.62.4.2
+Source-available license B1 / 源码可查许可 B1
+Copyright (c) 2026 yyysheng (幽笙)
+许可联系 / Requests: https://github.com/yyysheng/ETS2mods/issues
+
+中文
+
+1. 范围。仅适用于随本条款正式提供的本版中，LICENSE_SCOPE.json 所列且授权人有权许可的运行时及安装器新增原创表达，以及对应编译部分。文件路径、行号和摘要用于定位，不能把已有代码、第三方内容或无独占权的元素变为专有内容。
+
+2. 允许。授予全球、免费、非独占许可，允许下载、查看、安装、运行、备份、编译、调试、安全审查、在自己控制的设备上自用修改，以及向作者提交问题和补丁。允许在介绍、教学及安全报告中合理摘引必要片段，并允许展示使用体验，包括有收益的游戏直播和视频。可以分享官方链接。适用的平台条款与其他权利人的权利仍需遵守。
+
+3. 保留。除本许可明确允许、法律规定或其他有效授权外，不授予向他人分发受限部分或其修改版、建立公开下载镜像、转售、再许可或将受限部分整合进对外提供的产品或模组的权限。免费再上传亦在此列。另行授权应取得授权人书面同意。不得借本许可声称非官方版本得到作者认可。
+
+4. 例外。以上限制不影响任何历史 MIT 授权、第三方许可、法律保留的权利或独立实现。通用方法、算法思路、接口事实、版本号、地址和签名数据不因列入文件就受此限制。保留 GitHub 条款允许的公开查看、平台内 Fork 等权限，以及 Steam 和工坊条款赋予平台、开发者和订户的权限。资产不适用本代码许可。
+
+5. 声明。请在依本许可制作的副本中保留适用的版权、许可和范围声明。软件按现状提供，在法律允许范围内不提供保证，不承担使用产生的损失。依法不能排除的权利及责任不受影响。
+
+English
+
+1. Scope. These terms apply only to new, protectable runtime and installer
+expression that the licensor may license, identified in LICENSE_SCOPE.json
+and expressly distributed under B1 for this release, including corresponding
+compiled portions. Paths, lines and hashes identify material. They do not
+convert prior works, third-party content or unprotectable elements into
+exclusive property.
+
+2. Permission. A worldwide, royalty-free, nonexclusive license is granted to
+download, inspect, install, run, back up, compile, debug, audit for security,
+make private modifications for use on devices you control, and submit issues
+and patches to the author. Reasonable excerpts for commentary, teaching and
+security reporting are permitted. You may show the mod in gameplay streams
+and videos, including monetized ones, and share official links. Respect
+applicable platform terms and third-party rights.
+
+3. Reserved rights. Except as permitted here, by law or under another valid
+grant, no permission is given to distribute covered portions or modified
+copies to others, mirror them for public download, resell, sublicense or
+include them in products or mods supplied to others. Free reuploads are
+included in this restriction. Seek separate written permission for those
+uses. This license does not confer endorsement of unofficial builds.
+
+4. Exceptions. Earlier MIT grants, third-party licenses, statutory rights
+and independent implementations are unaffected. General methods, algorithmic
+ideas, interface facts, versions, addresses and signature data are not
+restricted merely by inclusion. Rights granted under applicable GitHub terms,
+including public viewing and in-service forks, and Steam and Workshop rights
+of the platform, developers and subscribers remain intact. Assets are outside
+this code license.
+
+5. Notices. Keep applicable copyright, license and scope notices with copies
+made under this license. The software is provided as is, without warranties
+or liability for resulting loss to the extent allowed by law. Mandatory
+rights and liabilities remain unaffected.
